@@ -3396,10 +3396,27 @@
         });
       }
 
+      function safeHttpUrl(value) {
+        const raw = String(value ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim();
+        if (!raw) {
+          return '';
+        }
+        try {
+          const url = new URL(raw);
+          if (url.protocol === 'http:' || url.protocol === 'https:') {
+            return url.href;
+          }
+        } catch {
+          return '';
+        }
+        return '';
+      }
+
       function sanitizeHtml(input) {
         const template = document.createElement('template');
         template.innerHTML = input;
         const blockedTags = new Set(['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta']);
+        const urlAttributes = new Set(['href', 'src', 'action', 'formaction', 'poster', 'xlink:href']);
 
         const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_ELEMENT, null);
         const toRemove = [];
@@ -3411,13 +3428,17 @@
           }
           Array.from(node.attributes).forEach((attr) => {
             const name = attr.name.toLowerCase();
-            const value = attr.value;
             if (name.startsWith('on')) {
               node.removeAttribute(attr.name);
               return;
             }
-            if ((name === 'href' || name === 'src') && /^javascript:/i.test(value)) {
-              node.removeAttribute(attr.name);
+            if (urlAttributes.has(name)) {
+              const safe = safeHttpUrl(attr.value);
+              if (!safe) {
+                node.removeAttribute(attr.name);
+              } else {
+                node.setAttribute(attr.name, safe);
+              }
             }
           });
         }
