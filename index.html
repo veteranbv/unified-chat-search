@@ -2494,7 +2494,7 @@
           if (!conversation) {
             return;
           }
-          exportConversations([conversation], { mode: 'individual' });
+          exportConversations([conversation], { mode: 'separate' });
         });
 
         if (elements.brandToggle) {
@@ -4734,6 +4734,9 @@
       }
 
       function exportConversations(conversations, { mode, prefix }) {
+        if (mode !== 'separate' && mode !== 'combined') {
+          throw new Error("export mode must be 'separate' or 'combined'");
+        }
         const strings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
         const safePrefix = prefix ? prefix.replace(/[^a-z0-9-_]/gi, '').trim() : '';
         if (mode === 'separate') {
