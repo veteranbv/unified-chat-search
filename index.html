@@ -2605,7 +2605,9 @@
 
         const storedLanguage = localStorage.getItem(STORAGE_KEYS.language);
         if (storedLanguage) {
-          state.preferences.language = TRANSLATIONS[storedLanguage] ? storedLanguage : 'en';
+          state.preferences.language = Object.prototype.hasOwnProperty.call(TRANSLATIONS, storedLanguage)
+            ? storedLanguage
+            : 'en';
         }
         elements.languageSelect.value = state.preferences.language;
 
@@ -2654,8 +2656,7 @@
       }
 
       function applyTranslations() {
-        const lang = state.preferences.language;
-        const strings = TRANSLATIONS[lang] || TRANSLATIONS.en;
+        const strings = getStrings();
 
         elements.uploadTitle.textContent = strings.uploadTitle;
         elements.uploadLede.textContent = strings.uploadLede;
@@ -2844,7 +2845,7 @@
         let processedConversations = 0;
         let successfulFiles = 0;
         let hadErrors = false;
-        const langStrings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+        const langStrings = getStrings();
 
         for (let index = 0; index < files.length; index += 1) {
           const file = files[index];
@@ -2879,7 +2880,7 @@
         setLoading(false);
 
         if (processedConversations > 0) {
-          const langStrings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+          const langStrings = getStrings();
           showNotification(langStrings.importSuccess(processedConversations));
           enterAppMode();
           rebuildSearchIndex();
@@ -2893,7 +2894,7 @@
             renderConversation(state.conversations[0].uid);
           }
         } else if (!successfulFiles) {
-          const langStrings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+          const langStrings = getStrings();
           showNotification(langStrings.fileSummaryEmpty, 'error', 5000);
         }
 
@@ -2951,7 +2952,7 @@
       }
 
       function renderFileSummary() {
-        const strings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+        const strings = getStrings();
         elements.fileSummary.innerHTML = '';
         if (state.files.size === 0) {
           const li = document.createElement('li');
@@ -3020,14 +3021,14 @@
           elements.conversationContent.innerHTML = '';
           elements.conversationContent.appendChild(elements.emptyState);
           elements.providerBadge.textContent = '';
-          elements.conversationTitle.textContent = (TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en).selectConversation;
+          elements.conversationTitle.textContent = getStrings().selectConversation;
           elements.providerLink.disabled = true;
           elements.exportCurrent.disabled = true;
         }
       }
 
       function renderConversationList(results) {
-        const strings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+        const strings = getStrings();
         elements.conversationList.innerHTML = '';
         const fragment = document.createDocumentFragment();
         const list = Array.isArray(results) ? results : state.conversations;
@@ -3183,7 +3184,7 @@
       }
 
       function updateSelectionUI() {
-        const strings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+        const strings = getStrings();
         const selectedCount = state.selectedIds.size;
         elements.selectionCount.textContent = strings.selectionCount(selectedCount);
         const hasSelection = selectedCount > 0;
@@ -3257,7 +3258,7 @@
       }
 
       function updateConversationMeta(conversation) {
-        const strings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+        const strings = getStrings();
         elements.conversationMeta.innerHTML = '';
         const fragment = document.createDocumentFragment();
 
@@ -3301,7 +3302,7 @@
 
       function renderMessages(conversation, searchTerms = []) {
         elements.conversationContent.innerHTML = '';
-        const strings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+        const strings = getStrings();
         const fragment = document.createDocumentFragment();
 
         conversation.messages.forEach((message) => {
@@ -4491,7 +4492,7 @@
       }
 
       function updateSearchCount(visible = state.conversations.length, total = state.conversations.length) {
-        const strings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+        const strings = getStrings();
         elements.searchCount.textContent = strings.searchCount(visible, total);
       }
 
@@ -4758,7 +4759,7 @@
         if (mode !== 'separate' && mode !== 'combined') {
           throw new Error("export mode must be 'separate' or 'combined'");
         }
-        const strings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+        const strings = getStrings();
         const safePrefix = prefix ? prefix.replace(/[^a-z0-9-_]/gi, '').trim() : '';
         if (mode === 'separate') {
           conversations.forEach((conversation) => {
