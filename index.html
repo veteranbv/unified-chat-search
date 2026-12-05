@@ -2633,8 +2633,7 @@
             state.search.scopeTitles = parsed.scopeTitles !== undefined ? Boolean(parsed.scopeTitles) : true;
             state.search.scopeMessages = parsed.scopeMessages !== undefined ? Boolean(parsed.scopeMessages) : true;
             state.search.exact = parsed.exact !== undefined ? Boolean(parsed.exact) : false;
-          } catch (error) {
-            // ignore malformed preference
+          } catch {
           }
         }
 
@@ -2646,8 +2645,7 @@
               ...state.preferences.collapsedSections,
               ...parsed
             };
-          } catch (error) {
-            // ignore malformed preference
+          } catch {
           }
         }
 
@@ -2780,23 +2778,18 @@
 
       function persistPreference(key, value) {
         try {
-          localStorage.setItem(key, typeof value === 'string' ? value : String(value));
-        } catch (error) {
-          // storage may be unavailable; fail silently
+          const stored = typeof value === 'string' ? value : JSON.stringify(value);
+          localStorage.setItem(key, stored);
+        } catch {
         }
       }
 
       function persistSearchScopes() {
-        const payload = {
+        persistPreference(STORAGE_KEYS.searchScopes, {
           scopeTitles: state.search.scopeTitles,
           scopeMessages: state.search.scopeMessages,
           exact: state.search.exact
-        };
-        try {
-          localStorage.setItem(STORAGE_KEYS.searchScopes, JSON.stringify(payload));
-        } catch (error) {
-          // ignore storage failures
-        }
+        });
       }
 
       function setLoading(active) {
@@ -4606,11 +4599,7 @@
       }
 
       function persistCollapsedState() {
-        try {
-          localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify(state.preferences.collapsedSections));
-        } catch (error) {
-          // ignore storage issues
-        }
+        persistPreference(COLLAPSE_STORAGE_KEY, state.preferences.collapsedSections);
       }
 
       function applySectionCollapse(sectionId, collapsed, persist = true) {
