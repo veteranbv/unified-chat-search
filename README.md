@@ -179,11 +179,11 @@ Conversations are normalized to a unified structure:
 
 ```javascript
 {
-  id: string,                    // Unique conversation identifier
+  uid: string,                   // Unique conversation identifier
   provider: 'chatgpt' | 'claude', // Source provider
   title: string,                 // Conversation title
-  created: timestamp,            // Creation timestamp
-  updated: timestamp,            // Last update timestamp
+  createdAt: timestamp,          // Creation timestamp
+  updatedAt: timestamp,          // Last update timestamp
   sourceFileName: string,        // Original source file name
   metadata: {                    // Provider-specific metadata
     conversationId: string,      // ChatGPT conversation ID
@@ -196,11 +196,8 @@ Conversations are normalized to a unified structure:
       text: string,              // Plain text content
       textSegments: [            // Structured segments for rendering
         {
-          type: 'text' | 'code' | 'tool',
           text: string,
-          markdown: string,      // Markdown-formatted content
-          language: string,      // Code block language
-          toolName: string       // Tool/function name
+          markdown: string
         }
       ],
       timestamp: timestamp       // Message timestamp

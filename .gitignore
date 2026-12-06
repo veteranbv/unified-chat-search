@@ -1,6 +1,8 @@
 # User data - conversation exports
 data/
-*.json
+/*.json
+!/package.json
+!/package-lock.json
 *.zip
 
 # OS files
@@ -27,3 +29,5 @@ Desktop.ini
 *.tmp
 *.bak
 *.log
+
+node_modules/

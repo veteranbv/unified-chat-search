@@ -3669,10 +3669,40 @@
         return '';
       }
 
+      function chatGptActivePath(conversation) {
+        const mapping = conversation.mapping || {};
+        const seen = new Set();
+        const nodes = [];
+        const walk = (startId, nextId) => {
+          let id = startId;
+          while (id && mapping[id] && !seen.has(id)) {
+            seen.add(id);
+            nodes.push(mapping[id]);
+            id = nextId(mapping[id]);
+          }
+        };
+        if (conversation.current_node && mapping[conversation.current_node]) {
+          walk(conversation.current_node, (node) => node.parent || null);
+          nodes.reverse();
+          return nodes;
+        }
+        const rootId = Object.keys(mapping).find((key) => {
+          const node = mapping[key];
+          return node && (node.parent === null || node.parent === undefined);
+        });
+        if (!rootId) {
+          return [];
+        }
+        walk(rootId, (node) => {
+          const children = Array.isArray(node.children) ? node.children : [];
+          return children.length ? children[children.length - 1] : null;
+        });
+        return nodes;
+      }
+
       function normalizeChatGptConversation(conversation) {
         const messages = [];
-        const mapping = conversation.mapping || {};
-        Object.values(mapping).forEach((node) => {
+        chatGptActivePath(conversation).forEach((node) => {
           const message = node.message;
           if (!message || !message.content) {
             return;
@@ -3690,19 +3720,6 @@
             textSegments,
             text: textSegments.map((segment) => segment.text).join('\n\n')
           });
-        });
-
-        messages.sort((a, b) => {
-          if (!a.timestamp && !b.timestamp) {
-            return 0;
-          }
-          if (!a.timestamp) {
-            return -1;
-          }
-          if (!b.timestamp) {
-            return 1;
-          }
-          return a.timestamp - b.timestamp;
         });
 
         const title = conversation.title || conversation.gizmo_title || 'Untitled Chat';
@@ -3830,19 +3847,6 @@
             textSegments,
             text: textSegments.map((segment) => segment.text).join('\n\n')
           });
-        });
-
-        messages.sort((a, b) => {
-          if (!a.timestamp && !b.timestamp) {
-            return 0;
-          }
-          if (!a.timestamp) {
-            return -1;
-          }
-          if (!b.timestamp) {
-            return 1;
-          }
-          return a.timestamp - b.timestamp;
         });
 
         const title = conversation.name || 'Untitled Chat';
