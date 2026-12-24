@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-L9a7KRR1nVowUNd8isF8Gwhyk2EMBvrXh4or5hLVWY4='
+    script-src 'sha256-OLhpubw7LyuZn2hHJZfkgQNUIKUFeBH346ZTzhIMNyQ='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -2239,8 +2239,8 @@
             return `${name} · ${total} chats${providerSummary ? ` · ${providerSummary}` : ''}`;
           },
           importSuccess: (count) => `${count} conversations added`,
-          importPartial: 'Some files could not be loaded.',
-          importError: (fileName) => `Could not read ${fileName}`,
+          importNothingNew: 'No new conversations',
+          importProblems: (problems) => `Not loaded: ${problems.slice(0, 3).join(' · ')}${problems.length > 3 ? ` · +${problems.length - 3} more` : ''}`,
           removeFile: 'Remove file',
           exportSuccess: 'Chats exported'
         }
@@ -2369,23 +2369,22 @@
       }
 
       function wireUploadArea() {
-        const dropTarget = elements.uploadScreen;
-        dropTarget.addEventListener('dragover', (event) => {
-          event.preventDefault();
-          dropTarget.classList.add('dragging');
-        });
-        dropTarget.addEventListener('dragleave', (event) => {
-          event.preventDefault();
-          dropTarget.classList.remove('dragging');
-        });
-        dropTarget.addEventListener('drop', (event) => {
-          event.preventDefault();
-          dropTarget.classList.remove('dragging');
-          const files = Array.from(event.dataTransfer.files || []);
-          if (files.length === 0) {
-            return;
+        // The whole page takes files. Without this the browser opens a dropped file and the loaded chats are gone.
+        const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files');
+        const setDragging = (active) => elements.uploadScreen.classList.toggle('dragging', active);
+        document.addEventListener('dragover', (event) => {
+          if (hasFiles(event)) {
+            event.preventDefault();
+            setDragging(true);
           }
-          ingestFiles(files);
+        });
+        document.addEventListener('dragleave', () => setDragging(false));
+        document.addEventListener('drop', (event) => {
+          setDragging(false);
+          if (hasFiles(event)) {
+            event.preventDefault();
+            ingestFiles(Array.from(event.dataTransfer.files));
+          }
         });
 
         elements.uploadButton.addEventListener('click', () => {
@@ -2606,31 +2605,31 @@
       }
 
       function restorePreferences() {
-        const storedDark = localStorage.getItem(STORAGE_KEYS.darkMode);
+        const storedDark = readPreference(STORAGE_KEYS.darkMode);
         if (storedDark !== null) {
           state.preferences.darkMode = storedDark === 'true';
         }
         updateDarkModeToggles();
 
-        const storedMarkdown = localStorage.getItem(STORAGE_KEYS.markdown);
+        const storedMarkdown = readPreference(STORAGE_KEYS.markdown);
         if (storedMarkdown !== null) {
           state.preferences.markdown = storedMarkdown === 'true';
         }
         elements.markdownToggle.checked = state.preferences.markdown;
 
-        const storedRemember = localStorage.getItem(STORAGE_KEYS.rememberScroll);
+        const storedRemember = readPreference(STORAGE_KEYS.rememberScroll);
         if (storedRemember !== null) {
           state.preferences.rememberScroll = storedRemember === 'true';
         }
         elements.rememberScrollToggle.checked = state.preferences.rememberScroll;
 
-        const storedLanguage = localStorage.getItem(STORAGE_KEYS.language);
+        const storedLanguage = readPreference(STORAGE_KEYS.language);
         if (storedLanguage) {
           state.preferences.language = TRANSLATIONS[storedLanguage] ? storedLanguage : 'en';
         }
         elements.languageSelect.value = state.preferences.language;
 
-        const storedSidebar = localStorage.getItem(STORAGE_KEYS.sidebarCollapsed);
+        const storedSidebar = readPreference(STORAGE_KEYS.sidebarCollapsed);
         const isMobile = window.innerWidth <= 768;
         if (storedSidebar !== null) {
           state.preferences.sidebarCollapsed = storedSidebar === 'true';
@@ -2638,14 +2637,14 @@
           state.preferences.sidebarCollapsed = true;
         }
 
-        const storedQuery = localStorage.getItem(STORAGE_KEYS.searchQuery);
+        const storedQuery = readPreference(STORAGE_KEYS.searchQuery);
         if (storedQuery) {
           state.search.query = storedQuery;
           elements.searchInput.value = storedQuery;
           elements.clearSearch.hidden = storedQuery.length === 0;
         }
 
-        const storedScopes = localStorage.getItem(STORAGE_KEYS.searchScopes);
+        const storedScopes = readPreference(STORAGE_KEYS.searchScopes);
         if (storedScopes) {
           try {
             const parsed = JSON.parse(storedScopes);
@@ -2657,7 +2656,7 @@
           }
         }
 
-        const storedCollapse = localStorage.getItem(COLLAPSE_STORAGE_KEY);
+        const storedCollapse = readPreference(COLLAPSE_STORAGE_KEY);
         if (storedCollapse) {
           try {
             const parsed = JSON.parse(storedCollapse);
@@ -2798,6 +2797,15 @@
         elements.scopeExact.checked = state.search.exact;
       }
 
+      function readPreference(key) {
+        try {
+          return localStorage.getItem(key);
+        } catch (error) {
+          // a browser that blocks site data throws here
+          return null;
+        }
+      }
+
       function persistPreference(key, value) {
         try {
           localStorage.setItem(key, typeof value === 'string' ? value : String(value));
@@ -2842,15 +2850,18 @@
         elements.loadingBar.setAttribute('aria-valuenow', String(value));
       }
 
+      let notificationTimer = 0;
+
       function showNotification(message, variant = 'success', timeout = 3800) {
         if (!elements.notificationBar) {
           return;
         }
+        window.clearTimeout(notificationTimer);
         elements.notificationBar.textContent = message;
         elements.notificationBar.className = `notification-bar ${variant}`;
         elements.notificationBar.hidden = false;
         if (timeout > 0) {
-          window.setTimeout(() => {
+          notificationTimer = window.setTimeout(() => {
             elements.notificationBar.hidden = true;
           }, timeout);
         }
@@ -2861,66 +2872,69 @@
           return;
         }
         setLoading(true);
-        const totalFiles = files.length;
-        let processedConversations = 0;
-        let successfulFiles = 0;
-        let hadErrors = false;
-        const langStrings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
+        const strings = getStrings();
+        const problems = [];
+        let added = 0;
+        let loadedFiles = 0;
 
         for (let index = 0; index < files.length; index += 1) {
           const file = files[index];
           try {
-            if (isZipFile(file)) {
-              const { added, sources, warnings } = await processZipFile(file);
-              processedConversations += added;
-              successfulFiles += sources;
-              if (warnings.length) {
-                hadErrors = true;
-                showNotification(warnings.join(' '), 'error', 6000);
-              }
-            } else {
-              const text = await readFileAsText(file);
-              const result = registerJsonPayload(text, file.name, 'file');
-              processedConversations += result.added;
-              if (result.added > 0) {
-                successfulFiles += 1;
-              }
-              if (result.warnings.length) {
-                hadErrors = true;
-                showNotification(result.warnings.join(' '), 'error', 6000);
-              }
-            }
+            const result = isZipFile(file)
+              ? await processZipFile(file)
+              : registerJsonPayload(await readFileAsText(file), file.name);
+            added += result.added;
+            loadedFiles += result.loaded ? 1 : 0;
+            problems.push(...result.warnings.map((warning) => `${file.name}: ${warning}`));
           } catch (error) {
-            hadErrors = true;
-            showNotification(`${langStrings.importError(file.name)} — ${error.message}`, 'error', 6000);
+            problems.push(`${file.name}: ${error.message}`);
           }
-          setLoadingProgress(((index + 1) / totalFiles) * 100);
+          setLoadingProgress(((index + 1) / files.length) * 100);
         }
 
         setLoading(false);
 
-        if (processedConversations > 0) {
-          const langStrings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
-          showNotification(langStrings.importSuccess(processedConversations));
+        if (loadedFiles) {
           enterAppMode();
-          rebuildSearchIndex();
-          if (state.search.query.trim()) {
-            applySearch();
-          } else {
-            renderConversationList();
-          }
-          updateSearchCount();
-          if (!state.currentConversationId && state.conversations.length) {
-            renderConversation(state.conversations[0].uid);
-          }
-        } else if (!successfulFiles) {
-          const langStrings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
-          showNotification(langStrings.fileSummaryEmpty, 'error', 5000);
+          refreshConversations();
         }
 
-        if (hadErrors) {
-          showNotification(langStrings.importPartial, 'error', 6000);
+        const summary = added ? strings.importSuccess(added) : loadedFiles ? strings.importNothingNew : '';
+        if (problems.length) {
+          showNotification([summary, strings.importProblems(problems)].filter(Boolean).join('. '), 'error', 10000);
+        } else {
+          showNotification(summary);
         }
+      }
+
+      /** Shows the current chats after a file was added or removed. */
+      function refreshConversations() {
+        renderFileSummary();
+        rebuildSearchIndex();
+        if (state.search.query.trim()) {
+          applySearch();
+        } else {
+          renderConversationList();
+        }
+        const open = state.conversationMap.get(state.currentConversationId);
+        if (open && open === shownConversation) {
+          return;
+        }
+        if (!open) {
+          state.currentConversationId = null;
+        }
+        const next = open || state.conversations[0];
+        if (next) {
+          renderConversation(next.uid);
+          return;
+        }
+        elements.conversationContent.innerHTML = '';
+        elements.conversationContent.appendChild(elements.emptyState);
+        elements.conversationMeta.innerHTML = '';
+        elements.providerBadge.textContent = '';
+        elements.conversationTitle.textContent = getStrings().selectConversation;
+        elements.providerLink.disabled = true;
+        elements.exportCurrent.disabled = true;
       }
 
       function enterAppMode() {
@@ -2931,30 +2945,34 @@
       }
 
       function addConversationsToState(conversations, fileId, fileName, providerCounts) {
-        const fileRecord = {
+        const usable = conversations.filter((conversation) => conversation.uid);
+        usable.forEach((conversation) => {
+          conversation.sourceFileId = fileId;
+          conversation.fileName = fileName;
+        });
+        state.files.set(fileId, {
           id: fileId,
           name: fileName,
           providerCounts,
-          conversationIds: []
-        };
-
-        conversations.forEach((conversation) => {
-          if (!conversation.uid) {
-            return;
-          }
-          if (state.conversationMap.has(conversation.uid)) {
-            return;
-          }
-          conversation.sourceFileId = fileId;
-          conversation.fileName = fileName;
-          state.conversations.push(conversation);
-          state.conversationMap.set(conversation.uid, conversation);
-          fileRecord.conversationIds.push(conversation.uid);
+          conversations: usable
         });
+        mergeConversations();
+        return state.conversations.filter((conversation) => conversation.sourceFileId === fileId).length;
+      }
 
-        state.files.set(fileId, fileRecord);
+      /** Two exports can hold the same chat. The version that was updated last is shown. */
+      function mergeConversations() {
+        state.conversationMap.clear();
+        state.files.forEach((file) => {
+          file.conversations.forEach((conversation) => {
+            const known = state.conversationMap.get(conversation.uid);
+            if (!known || conversation.sortTimestamp > known.sortTimestamp) {
+              state.conversationMap.set(conversation.uid, conversation);
+            }
+          });
+        });
+        state.conversations = Array.from(state.conversationMap.values());
         sortConversations();
-        renderFileSummary();
       }
 
       function sortConversations() {
@@ -2987,7 +3005,7 @@
           li.className = 'file-chip';
           const descriptor = strings.loadedFileLabel(
             file.name,
-            file.conversationIds.length,
+            file.conversations.length,
             file.providerCounts
           );
           const label = document.createElement('span');
@@ -3009,42 +3027,18 @@
       }
 
       function removeFileFromState(fileId) {
-        const file = state.files.get(fileId);
-        if (!file) {
+        if (!state.files.delete(fileId)) {
           return;
         }
-        file.conversationIds.forEach((conversationId) => {
-          state.conversationMap.delete(conversationId);
-          const index = state.conversations.findIndex((conversation) => conversation.uid === conversationId);
-          if (index !== -1) {
-            state.conversations.splice(index, 1);
-          }
-          state.selectedIds.delete(conversationId);
-          state.scrollPositions.delete(conversationId);
-          if (state.currentConversationId === conversationId) {
-            state.currentConversationId = null;
-          }
+        mergeConversations();
+        [state.selectedIds, state.scrollPositions].forEach((collection) => {
+          Array.from(collection.keys()).forEach((uid) => {
+            if (!state.conversationMap.has(uid)) {
+              collection.delete(uid);
+            }
+          });
         });
-        state.files.delete(fileId);
-        sortConversations();
-        renderFileSummary();
-        updateSelectionUI();
-        rebuildSearchIndex();
-        if (state.search.query.trim()) {
-          applySearch();
-        } else {
-          renderConversationList();
-        }
-        if (!state.currentConversationId && state.conversations.length) {
-          renderConversation(state.conversations[0].uid);
-        } else if (!state.conversations.length) {
-          elements.conversationContent.innerHTML = '';
-          elements.conversationContent.appendChild(elements.emptyState);
-          elements.providerBadge.textContent = '';
-          elements.conversationTitle.textContent = (TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en).selectConversation;
-          elements.providerLink.disabled = true;
-          elements.exportCurrent.disabled = true;
-        }
+        refreshConversations();
       }
 
       function renderConversationList(results) {
@@ -3218,6 +3212,8 @@
         }
       }
 
+      let shownConversation = null;
+
       function renderConversation(conversationId, options = {}) {
         const { preserveScroll = false } = options;
         if (state.preferences.rememberScroll && !preserveScroll && state.currentConversationId) {
@@ -3231,6 +3227,7 @@
         }
 
         state.currentConversationId = conversationId;
+        shownConversation = conversation;
 
         Array.from(elements.conversationList.children).forEach((node) => {
           node.setAttribute('aria-selected', node.dataset.conversationId === conversationId ? 'true' : 'false');
@@ -3568,14 +3565,12 @@
         });
       }
 
-      function registerJsonPayload(text, sourceLabel, idPrefix = 'file') {
-        const { conversations, providerCounts, warnings } = parseFileContent(text, sourceLabel);
+      function registerJsonPayload(text, fileName) {
+        const { conversations, providerCounts, warnings } = parseFileContent(text, fileName);
         if (!conversations.length) {
-          return { added: 0, warnings };
+          return { added: 0, loaded: false, warnings: warnings.length ? warnings : ['No conversations found'] };
         }
-        const fileId = generateId(idPrefix);
-        addConversationsToState(conversations, fileId, sourceLabel, providerCounts);
-        return { added: conversations.length, warnings };
+        return { added: addConversationsToState(conversations, generateId('file'), fileName, providerCounts), loaded: true, warnings };
       }
 
       async function processZipFile(file) {
@@ -3605,11 +3600,7 @@
         });
 
         if (!entries.length) {
-          return {
-            added: 0,
-            sources: 0,
-            warnings: [`No conversations.json found inside ${file.name}`]
-          };
+          return { added: 0, loaded: false, warnings: ['No conversations.json found'] };
         }
 
         const conversations = [];
@@ -3631,12 +3622,9 @@
         }
 
         if (!conversations.length) {
-          warnings.push(`No conversations parsed from ${file.name}`);
-          return { added: 0, sources: 0, warnings };
+          return { added: 0, loaded: false, warnings: warnings.length ? warnings : ['No conversations found'] };
         }
-
-        addConversationsToState(conversations, generateId('zip'), file.name, providerCounts);
-        return { added: conversations.length, sources: 1, warnings };
+        return { added: addConversationsToState(conversations, generateId('zip'), file.name, providerCounts), loaded: true, warnings };
       }
 
       function parseFileContent(text, fileName) {
