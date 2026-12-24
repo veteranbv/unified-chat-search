@@ -3,12 +3,22 @@
 
 <head>
   <meta charset="UTF-8">
+  <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none';
+    script-src 'sha256-gr11sdDqh2Lb1DjQAShPi70dGawquIZPqWeUWPI+Sho='
+      https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
+      https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
+      https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
+    style-src 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css;
+    font-src https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/webfonts/;
+    img-src data: https:;
+    base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Unified Chat Search</title>
   <meta name="description"
     content="Unified Chat Search lets you load, search, and export conversations from multiple LLM providers in a single interface.">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
-    integrity="sha512-k5n+Q4YqWmXtcwP3Pi0tL0whO6XBtwTwK+LrpK7Dn/PQ/6UCxD4apYENGY2GvtG2BgqsYqS+8CA0nV0uJ7Czww=="
+    integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A=="
     crossorigin="anonymous" referrerpolicy="no-referrer" />
   <link rel="icon" type="image/svg+xml"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='12' y1='10' x2='52' y2='52' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%2318b38b'/%3E%3Cstop offset='1' stop-color='%230f9b75'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='8' y='8' width='32' height='30' rx='10' fill='url(%23g)'/%3E%3Crect x='24' y='26' width='32' height='30' rx='10' fill='%2312c29a' opacity='.85'/%3E%3Cpath d='M22 30h12l-8 8h8l-10 10z' fill='%230b7f60' opacity='.35'/%3E%3Cpath d='M38 48h12l-8 8h8l-10 10z' transform='translate(-10 -12)' fill='%230b7f60' opacity='.28'/%3E%3C/svg%3E" />
@@ -2124,9 +2134,15 @@
     <span>Made with privacy in mind</span>
   </footer>
 
-  <script src="https://cdn.jsdelivr.net/npm/fuse.js@6.6.2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js"
+    integrity="sha384-zPE55eyESN+FxCWGEnlNxGyAPJud6IZ6TtJmXb56OFRGhxZPN4akj9rjA3gw5Qqa"
+    crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"
+    integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+"
+    crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"
+    integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"
+    crossorigin="anonymous"></script>
   <script>
     (() => {
       'use strict';

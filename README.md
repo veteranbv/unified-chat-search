@@ -160,7 +160,7 @@ Supported file types:
 All dependencies are loaded from CDN—no package manager required:
 
 - [Fuse.js](https://fusejs.io/) (v6.6.2): Fuzzy search functionality
-- [Marked](https://marked.js.org/) (v9.1.6): Markdown parsing and rendering
+- [Marked](https://marked.js.org/) (v15.0.12): Markdown parsing and rendering
 - [JSZip](https://stuk.github.io/jszip/) (v3.10.1): Client-side ZIP file processing
 - [Font Awesome](https://fontawesome.com/) (v6.5.2): Icon library
 
@@ -277,7 +277,8 @@ The application is intentionally built as a single HTML file for maximum portabi
    - **Markup** (lines ~1500-1780): HTML structure and layout
    - **Scripts** (lines ~1780-4790): Application logic and functionality
 3. External dependencies are loaded from CDN—no package manager required
-4. Test changes by refreshing the page in your browser
+4. After editing the inline script, run `npm test` and copy the new sha256 it prints into the Content-Security-Policy tag. The browser blocks the script until the hash matches
+5. Test changes by refreshing the page in your browser
 
 ### Code Organization
 
