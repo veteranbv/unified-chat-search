@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-gr11sdDqh2Lb1DjQAShPi70dGawquIZPqWeUWPI+Sho='
+    script-src 'sha256-PLqhVwknvJ+23QGMuxK+p6BwY6WvVSI/6QFZJowkiNg='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -1457,6 +1457,11 @@
 
     .tool-block pre {
       margin: 0;
+    }
+
+    .tool-block-section p,
+    .message-content.plain-text {
+      white-space: pre-wrap;
     }
 
     .tool-table-wrapper {
@@ -3364,6 +3369,7 @@
       }
 
       function renderMessageContent(container, message) {
+        container.classList.toggle('plain-text', !state.preferences.markdown);
         if (!message || !message.textSegments?.length) {
           container.textContent = message?.text || '';
           return;
@@ -3376,12 +3382,27 @@
           return;
         }
 
-        const combined = message.textSegments
-          .map((segment) => segment.markdown || segment.text)
-          .join('\n\n');
-
-        const html = marked.parse(combined, { mangle: false, headerIds: false });
+        const html = message.textSegments
+          .map((segment) => segment.html || renderMarkdown(segment.markdown || segment.text, { breaks: message.role === 'user' }))
+          .join('\n');
         container.innerHTML = sanitizeHtml(html);
+      }
+
+      // Messages are full of text such as List<String>. Only these tags count as formatting, all others stay text.
+      const FORMATTING_TAG = /^<(?:br ?\/?|\/?(?:sub|sup|kbd))>/i;
+
+      let markdownParser = null;
+
+      function renderMarkdown(text, options) {
+        if (!markdownParser) {
+          markdownParser = new marked.Marked({
+            tokenizer: {
+              html: () => undefined,
+              tag: (src) => (FORMATTING_TAG.test(src) ? false : undefined)
+            }
+          });
+        }
+        return markdownParser.parse(text, options);
       }
 
       function enhanceCodeBlocks(root) {
@@ -3956,7 +3977,8 @@
               if (segment.text || segment.markdown) {
                 segments.push({
                   text: segment.text || '',
-                  markdown: segment.markdown || segment.text || ''
+                  markdown: segment.markdown || segment.text || '',
+                  html: segment.html
                 });
               }
             });
@@ -3978,7 +4000,8 @@
               if (segment.text || segment.markdown) {
                 segments.push({
                   text: segment.text || '',
-                  markdown: segment.markdown || segment.text || ''
+                  markdown: segment.markdown || segment.text || '',
+                  html: segment.html
                 });
               }
             });
@@ -3995,7 +4018,8 @@
               if (segment.text) {
                 segments.push({
                   text: segment.text,
-                  markdown: segment.markdown || segment.text
+                  markdown: segment.markdown || segment.text,
+                  html: segment.html
                 });
               }
             });
@@ -4057,24 +4081,24 @@
               ? [`Tool call: ${context.toolName || ''}`, context.inputText || ''].filter(Boolean).join('\n')
               : (context.resultText || `Tool result: ${context.toolName || ''}`);
             return fallback
-              ? [{ text: fallback, markdown: escapeHtml(fallback) }]
+              ? [{ text: fallback }]
               : [];
           }
 
-          const { markdown, plainText } = buildToolBlock({
+          const { html, markdown, plainText } = buildToolBlock({
             variant: stage,
             toolName: context.toolName,
             integrationName: context.integrationName,
             sections,
             isError: Boolean(context.isError)
           });
-          return [{ text: plainText, markdown }];
+          return [{ text: plainText, markdown, html }];
         }
 
         const display = collectDisplaySections(displayContent);
         if (!display.sections.length) {
           return display.plainText
-            ? [{ text: display.plainText, markdown: escapeHtml(display.plainText) }]
+            ? [{ text: display.plainText }]
             : [];
         }
 
@@ -4084,7 +4108,7 @@
           integrationName: context.integrationName,
           sections: display.sections
         });
-        return [{ text: display.plainText, markdown: block.markdown }];
+        return [{ text: display.plainText, markdown: block.markdown, html: block.html }];
       }
 
       function collectDisplaySections(displayContent) {
@@ -4296,8 +4320,15 @@
         return {
           heading,
           contentHtml: `<pre><code${languageClass}>${escapeHtml(trimmed)}</code></pre>`,
+          markdown: fenceCode(trimmed, language),
           plainText: trimmed
         };
+      }
+
+      function fenceCode(code, language = '') {
+        const longestRun = Math.max(2, ...(code.match(/`+/g) || []).map((run) => run.length));
+        const fence = '`'.repeat(longestRun + 1);
+        return `${fence}${String(language || '').trim()}\n${code}\n${fence}`;
       }
 
       function createTextSection(heading, text) {
@@ -4312,6 +4343,7 @@
         return {
           heading,
           contentHtml: `<p>${escapeHtml(trimmed)}</p>`,
+          markdown: fenceCode(trimmed),
           plainText: trimmed
         };
       }
@@ -4458,6 +4490,10 @@
 
         const bodyParts = [];
         const plainParts = [];
+        const markdownParts = [`**${[badgeLabel, toolName].filter(Boolean).join(': ')}**`];
+        if (integrationName) {
+          markdownParts.push(`Integration: ${integrationName}`);
+        }
         if (filteredSections.length) {
           bodyParts.push('<div class="tool-block-body">');
           filteredSections.forEach((section) => {
@@ -4469,6 +4505,7 @@
             bodyParts.push('</section>');
             if (section.plainText) {
               plainParts.push(section.plainText);
+              markdownParts.push(`${section.heading}:`, section.markdown || section.plainText);
             }
           });
           bodyParts.push('</div>');
@@ -4488,7 +4525,8 @@
         summaryParts.push(...plainParts);
 
         return {
-          markdown: html,
+          html,
+          markdown: markdownParts.join('\n\n'),
           plainText: summaryParts.filter(Boolean).join('\n').trim()
         };
       }

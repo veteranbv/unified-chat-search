@@ -12,8 +12,6 @@ const message = (id, parent, createTime) => ({
 // Import through the real file input, so the render path runs too.
 async function importConversation(createTime) {
   const { window } = loadApp();
-  window.marked = { parse: (text) => text };
-  window.Fuse = class {};
   const payload = [{
     conversation_id: 'c1',
     title: 'Range test',
