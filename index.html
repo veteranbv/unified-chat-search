@@ -3831,10 +3831,9 @@
           return null;
         }
         if (typeof value === 'number') {
-          if (value > 1e12) {
-            return value;
-          }
-          return Math.round(value * 1000);
+          const ms = value > 1e12 ? value : Math.round(value * 1000);
+          // Outside the Date range toISOString() throws, so treat it as no timestamp.
+          return Number.isNaN(new Date(ms).getTime()) ? null : ms;
         }
         const parsed = Date.parse(value);
         if (Number.isNaN(parsed)) {
