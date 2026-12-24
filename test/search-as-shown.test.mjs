@@ -67,6 +67,33 @@ test('a pasted text of any length is found and marked', () => {
   assert.deepEqual(search(words.replace('w0,', 'other,')), [], 'the first words count too');
 });
 
+test('all parts of a long text must follow each other', () => {
+  const [a, b] = ['a'.repeat(100), 'b'.repeat(100)];
+  const women = '\u{1f469}'.repeat(130);
+  const { search, marked } = appWithChats(
+    claudeChat('Swapped', `${b}${a}`),
+    claudeChat('Apart', `${a} ${b}`),
+    claudeChat('Together', `${a}${a}${b}`),
+    claudeChat('Emoji', `${women}!`),
+    claudeChat('Signs', `x ${'*'.repeat(150)} y`)
+  );
+  assert.deepEqual(search(a + b), ['Together']);
+  assert.deepEqual(marked(), [a + b]);
+  assert.deepEqual(search(a + a), ['Together']);
+  assert.deepEqual(search(`${a} ${b}`), ['Apart']);
+  assert.deepEqual(search(`${women.slice(4)}!`), ['Emoji']);
+  assert.deepEqual(search(`${women}?`), []);
+  assert.deepEqual(search('*'.repeat(150)), ['Signs']);
+});
+
+test('marking the hits changes no text', () => {
+  const { UCS, search, marked } = appWithChats(claudeChat('One', 'See two, two and twotwo here'));
+  search('two');
+  assert.deepEqual(marked(), ['two', 'two', 'two', 'two']);
+  const message = UCS.elements.conversationContent.querySelector('.message-content');
+  assert.equal(message.textContent.trim(), 'See two, two and twotwo here');
+});
+
 test('turning Exact match off never removes a chat', () => {
   const { UCS, search } = appWithChats(claudeChat('Plot in R', 'a'), claudeChat('Mirror', 'current'), claudeChat('Trip', '\u65c5 to Kyoto'));
   for (const typed of ['R', 'r', '\u65c5', 'current', 'a']) {
