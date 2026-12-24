@@ -117,7 +117,7 @@ Supported file types:
 - Type in the search bar to find conversations by title or content
 - Toggle **search scope** to search titles only or full message content
 - Search results update in real-time as you type
-- Finds chats that contain your text exactly as typed, in upper or lower case. Turn off **Exact match** to include similar spellings, which also brings in chats that do not contain the word
+- Finds chats that contain your text as typed, in upper or lower case. Line breaks, bold text and the kind of hyphen or quote do not matter. Turn off **Exact match** to include similar spellings, which also brings in chats that do not contain the word
 - Search across **multiple providers simultaneously**—find conversations from both ChatGPT and Claude in one unified search
 
 ### 3. View Conversations

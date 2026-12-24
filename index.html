@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-1NjjpOn5709lMvK9CJHYZtrkvmEncy8vROAGvtmreQ8='
+    script-src 'sha256-5Z3jBDEnVkzBoXh4Xa1CWMz67t7w1rIg6iZUp7y2cgY='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -3849,8 +3849,7 @@
           metadata: {
             conversationId: conversation.conversation_id || conversation.id || null
           },
-          textForSearch: combinedText,
-          textForSearchLower: combinedText.toLowerCase()
+          textForSearch: combinedText
         };
       }
 
@@ -4013,8 +4012,7 @@
           metadata: {
             uuid: conversation.uuid || null
           },
-          textForSearch: combinedText,
-          textForSearchLower: combinedText.toLowerCase()
+          textForSearch: combinedText
         };
       }
 
@@ -4694,7 +4692,6 @@
         }
 
         const query = state.search.query.trim();
-        const normalizedQuery = query.toLowerCase();
         if (!query) {
           state.search.results = null;
           renderConversationList();
@@ -4716,29 +4713,18 @@
           return;
         }
 
-        if (state.search.exact) {
-          const results = state.conversations.filter((conversation) => {
-            return fuseOptions.some((key) => String(conversation[key]).toLowerCase().includes(normalizedQuery));
-          });
-          state.search.results = results;
-          renderConversationList(results);
-          return;
-        }
-
-        const fuseResults = state.fuse ? state.fuse.search(query, { limit: state.conversations.length }) : [];
-        let mapped;
-        if (fuseResults.length) {
-          const matchedIds = new Set(fuseResults.map((result) => result.item.uid));
-          mapped = state.conversations.filter((conversation) => matchedIds.has(conversation.uid));
-        } else {
-          mapped = state.conversations.filter((conversation) => {
-            const titleMatch = state.search.scopeTitles && conversation.title.toLowerCase().includes(normalizedQuery);
-            const contentMatch = state.search.scopeMessages && conversation.textForSearchLower.includes(normalizedQuery);
-            return titleMatch || contentMatch;
-          });
-        }
-        state.search.results = mapped;
-        renderConversationList(mapped);
+        // Without Exact match there are more chats, never fewer.
+        const similar = state.search.exact || !state.fuse
+          ? []
+          : state.fuse.search(query, { limit: state.conversations.length });
+        const similarIds = new Set(similar.map((result) => result.item.uid));
+        const find = textFinder(query);
+        const results = state.conversations.filter((conversation) => {
+          return similarIds.has(conversation.uid)
+            || fuseOptions.some((key) => find(conversation[key]));
+        });
+        state.search.results = results;
+        renderConversationList(results);
       }
 
       function rebuildSearchIndex() {
@@ -4890,17 +4876,13 @@
           targets.push(node);
         }
 
-        const escapedTerms = terms.map((term) => escapeRegExp(term)).filter(Boolean);
-        if (!escapedTerms.length) {
-          return;
-        }
+        const finders = terms.map((term) => textFinder(term));
 
         targets.forEach((textNode) => {
           let fragments = [textNode.nodeValue];
           let replaced = false;
 
-          escapedTerms.forEach((pattern) => {
-            const regex = new RegExp(`(${pattern})`, 'gi');
+          finders.forEach((find) => {
             const nextFragments = [];
             fragments.forEach((fragment) => {
               if (typeof fragment !== 'string') {
@@ -4909,15 +4891,15 @@
               }
               let lastIndex = 0;
               let match;
-              while ((match = regex.exec(fragment)) !== null) {
-                if (match.index > lastIndex) {
-                  nextFragments.push(fragment.slice(lastIndex, match.index));
+              while ((match = find(fragment, lastIndex)) !== null) {
+                if (match.start > lastIndex) {
+                  nextFragments.push(fragment.slice(lastIndex, match.start));
                 }
                 const mark = document.createElement('mark');
                 mark.className = 'highlight';
-                mark.textContent = match[0];
+                mark.textContent = fragment.slice(match.start, match.end);
                 nextFragments.push(mark);
-                lastIndex = match.index + match[0].length;
+                lastIndex = match.end;
                 replaced = true;
               }
               if (lastIndex < fragment.length) {
@@ -4941,6 +4923,53 @@
           });
           textNode.replaceWith(wrapper);
         });
+      }
+
+      // Characters that look the same on the page but are stored in more than one way.
+      const LOOKALIKES = ['[-\u2010\u2011]', '[\'\u2018\u2019]', '["\u201c\u201d]', '[iI\u0130]\u0307?']
+        .map((pattern) => ({ pattern, test: new RegExp(`^${pattern}$`, 'u') }));
+
+      // Returns a function that finds the query in a text the way it looks on the page: any space or
+      // line break is a space, and Markdown signs such as ** are not shown.
+      function textFinder(query) {
+        const signs = '[*_~`]{0,3}?';
+        const letters = query.match(/\s+\P{M}\p{M}*|\P{M}\p{M}*|\p{M}+/gu) || [];
+        const parts = letters.map((part, index) => {
+          const letter = part.trim();
+          const alike = LOOKALIKES.find(({ test }) => test.test(letter));
+          const variants = new Set([letter, letter.normalize('NFC'), letter.normalize('NFD')]);
+          const pattern = alike ? alike.pattern : `(?:${[...variants].map(escapeRegExp).join('|')})`;
+          if (letter !== part) {
+            return `${signs}\\s+${signs}${pattern}`;
+          }
+          return index && /^\p{P}/u.test(letter) ? signs + pattern : pattern;
+        });
+        // Browsers refuse a very long pattern, so a long query becomes pieces that follow each other.
+        const pieces = [];
+        for (let start = 0; start < parts.length; start += 100) {
+          pieces.push(new RegExp(parts.slice(start, start + 100).join(''), start ? 'iuy' : 'iug'));
+        }
+        const [first, ...rest] = pieces;
+
+        return (text, from = 0) => {
+          first.lastIndex = from;
+          let match;
+          while ((match = first.exec(text)) !== null) {
+            let end = first.lastIndex;
+            const complete = rest.every((piece) => {
+              piece.lastIndex = end;
+              const follows = piece.test(text);
+              end = piece.lastIndex;
+              return follows;
+            });
+            if (complete) {
+              return { start: match.index, end };
+            }
+            // One character on. An emoji has a length of two.
+            first.lastIndex = match.index + String.fromCodePoint(text.codePointAt(match.index)).length;
+          }
+          return null;
+        };
       }
 
       function escapeRegExp(value) {
