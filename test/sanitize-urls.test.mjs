@@ -45,7 +45,7 @@ test('message html keeps https links and drops every other url', () => {
 
   const image = '<img src="https://example.com/x.png" onerror="alert(1)">';
   assert.equal(/onerror/i.test(sanitize(image)), false);
-  assert.deepEqual(urlAttributes(image), ['src=https://example.com/x.png']);
+  assert.deepEqual(urlAttributes(image), ['href=https://example.com/x.png'], 'a link, not an image');
 });
 
 test('message html drops svg elements that can write a link href later', () => {

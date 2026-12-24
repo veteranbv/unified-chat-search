@@ -35,6 +35,7 @@ export function loadApp({ blockStorage = false } = {}) {
         persistSearchScopes,
         restorePreferences,
         renderConversation,
+        applySearch,
         state,
         elements
       };
