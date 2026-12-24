@@ -19,7 +19,7 @@ export function cdnScripts() {
   }));
 }
 
-export function loadApp() {
+export function loadApp({ blockStorage = false } = {}) {
   const htmlPath = path.join(root, 'index.html');
   const html = fs.readFileSync(htmlPath, 'utf8')
     .replace(/<script\s+src=[^>]+>\s*<\/script>/g, '')
@@ -42,7 +42,13 @@ export function loadApp() {
     );
   const dom = new JSDOM(html, {
     runScripts: 'dangerously',
-    url: 'https://localhost/'
+    url: 'https://localhost/',
+    beforeParse(window) {
+      if (blockStorage) {
+        // what a browser does when the person blocks site data
+        Object.defineProperty(window, 'localStorage', { get() { throw new window.DOMException('denied', 'SecurityError'); } });
+      }
+    }
   });
   const { window } = dom;
   if (!window.UCS) {

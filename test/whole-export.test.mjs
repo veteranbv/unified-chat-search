@@ -72,7 +72,7 @@ async function ingest(name, bytes) {
   const { state } = window.UCS;
   return {
     titles: Array.from(state.conversations, (conversation) => conversation.title).sort(),
-    files: Array.from(state.files.values(), (file) => [file.name, file.conversationIds.length, { ...file.providerCounts }])
+    files: Array.from(state.files.values(), (file) => [file.name, file.conversations.length, { ...file.providerCounts }])
   };
 }
 
