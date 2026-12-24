@@ -5,6 +5,9 @@
     "test": "node --test"
   },
   "devDependencies": {
-    "jsdom": "25.0.1"
+    "fuse.js": "6.6.2",
+    "jsdom": "25.0.1",
+    "jszip": "3.10.1",
+    "marked": "15.0.12"
   }
 }

@@ -9,6 +9,16 @@ export function repoRoot() {
   return root;
 }
 
+/** The CDN scripts of the page: the file in node_modules and the hash the page expects. */
+export function cdnScripts() {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const tags = html.matchAll(/src="https:\/\/cdn\.jsdelivr\.net\/npm\/([a-z.]+)@[^/]+\/([^"]+)"\s+integrity="([^"]+)"/g);
+  return [...tags].map(([, name, file, integrity]) => ({
+    integrity,
+    source: fs.readFileSync(path.join(root, 'node_modules', name, file), 'utf8')
+  }));
+}
+
 export function loadApp() {
   const htmlPath = path.join(root, 'index.html');
   const html = fs.readFileSync(htmlPath, 'utf8')
@@ -23,6 +33,7 @@ export function loadApp() {
         persistPreference,
         persistSearchScopes,
         restorePreferences,
+        renderConversation,
         state,
         elements
       };
@@ -36,11 +47,46 @@ export function loadApp() {
   if (!window.UCS) {
     throw new Error('page script did not expose UCS');
   }
+  cdnScripts().forEach(({ source }) => window.eval(source));
   const downloads = [];
-  window.URL.createObjectURL = () => 'blob:test';
+  let blob = null;
+  window.URL.createObjectURL = (value) => {
+    blob = value;
+    return 'blob:test';
+  };
   window.URL.revokeObjectURL = () => {};
   window.HTMLAnchorElement.prototype.click = function onDownloadClick() {
-    downloads.push({ fileName: this.download });
+    downloads.push({ fileName: this.download, blob });
   };
   return { window, downloads, dom };
+}
+
+/** Loads one export and returns a function that opens a chat by title. */
+export function openApp(payload) {
+  const app = loadApp();
+  const { UCS } = app.window;
+  const { conversations, providerCounts } = UCS.parseFileContent(JSON.stringify(payload), 'export.json');
+  UCS.addConversationsToState(conversations, 'file', 'export.json', providerCounts);
+  const open = (title) => {
+    const conversation = conversations.find((item) => item.title === title);
+    UCS.renderConversation(conversation.uid);
+    return {
+      conversation,
+      messages: [...UCS.elements.conversationContent.querySelectorAll('.message-content')]
+    };
+  };
+  return { ...app, open };
+}
+
+export function claudeChat(name, ...contents) {
+  return {
+    uuid: name,
+    name,
+    created_at: '2026-01-02T03:04:05Z',
+    chat_messages: contents.map((content, index) => ({
+      uuid: `${name}-${index}`,
+      sender: index % 2 ? 'assistant' : 'human',
+      content: typeof content === 'string' ? [{ type: 'text', text: content }] : content
+    }))
+  };
 }
