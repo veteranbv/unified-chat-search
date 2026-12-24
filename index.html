@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-t5QYZsk9K0nh3tbPGYJaLojkA2GkTEQx12kdefG4eB8='
+    script-src 'sha256-1NjjpOn5709lMvK9CJHYZtrkvmEncy8vROAGvtmreQ8='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -3398,7 +3398,14 @@
           return;
         }
 
-        // Text parts that follow each other are one document, so a link can use a definition in the next part.
+        const html = messageBlocks(message)
+          .map((block) => block.html || renderMarkdown(block.markdown, { breaks: message.role === 'user' }))
+          .join('\n');
+        container.innerHTML = sanitizeHtml(html);
+      }
+
+      // Text parts that follow each other are one document, so a link can use a definition in the next part.
+      function messageBlocks(message) {
         const blocks = [];
         message.textSegments.forEach((segment) => {
           const markdown = segment.markdown || segment.text;
@@ -3409,10 +3416,7 @@
             previous.markdown += `\n\n${markdown}`;
           }
         });
-        const html = blocks
-          .map((block) => block.html || renderMarkdown(block.markdown, { breaks: message.role === 'user' }))
-          .join('\n');
-        container.innerHTML = sanitizeHtml(html);
+        return blocks;
       }
 
       // Messages are full of text such as List<String>. Only these tags count as formatting, all others stay text.
@@ -3812,7 +3816,7 @@
           }
           const role = message.author?.role || 'assistant';
           const timestamp = extractChatGptTimestamp(message);
-          const textSegments = flattenChatGptContent(message);
+          const textSegments = [...flattenChatGptContent(message), ...flattenChatGptFiles(message)];
           if (!textSegments.length) {
             return;
           }
@@ -3859,8 +3863,9 @@
         const parts = content.parts;
         parts.forEach((part) => {
           if (typeof part === 'string') {
-            if (part.trim()) {
-              segments.push({ text: part.trim(), markdown: part.trim() });
+            const text = trimBlankLines(part);
+            if (text) {
+              segments.push({ text, markdown: text });
             }
             return;
           }
@@ -3888,13 +3893,19 @@
             return;
           }
           if (part.text) {
-            const trimmed = part.text.trim();
-            if (trimmed) {
-              segments.push({ text: trimmed, markdown: trimmed });
+            const text = trimBlankLines(part.text);
+            if (text) {
+              segments.push({ text, markdown: text });
             }
           }
         });
         return segments;
+      }
+
+      // An uploaded document is only listed here. An image is also one of the parts, but without its name.
+      function flattenChatGptFiles({ metadata }) {
+        const files = Array.isArray(metadata?.attachments) ? metadata.attachments : [];
+        return files.filter((item) => item?.name).map((item) => fileSegment(item.name));
       }
 
       // Code runs, their results, quoted pages and thinking have their own fields instead of parts.
@@ -4029,23 +4040,19 @@
           }
           const type = part.type;
           if (type === 'text' && part.text) {
-            const text = part.text.trim();
+            const text = trimBlankLines(part.text);
             if (text) {
               segments.push({ text, markdown: text });
             }
           } else if (type === 'tool_use') {
             const toolName = part.name || 'Tool Call';
             const integrationName = part.integration_name || part.integration || '';
-            const inputPayload = part.input ?? {};
-            const inputString = typeof inputPayload === 'string'
-              ? inputPayload
-              : JSON.stringify(inputPayload, null, 2);
             const message = typeof part.message === 'string' ? part.message.trim() : '';
             const displaySegments = buildSegmentsFromClaudeDisplayContent(part.display_content, {
               stage: 'call',
               toolName,
               integrationName,
-              inputText: inputString,
+              input: part.input ?? {},
               message
             });
             displaySegments.forEach((segment) => {
@@ -4098,8 +4105,9 @@
           }
         });
 
-        if (!segments.length && entry.text && entry.text.trim()) {
-          segments.push({ text: entry.text.trim(), markdown: entry.text.trim() });
+        const entryText = segments.length ? '' : trimBlankLines(entry.text || '');
+        if (entryText) {
+          segments.push({ text: entryText, markdown: entryText });
         }
 
         segments.push(...flattenClaudeFiles(entry));
@@ -4111,14 +4119,16 @@
         const attachments = Array.isArray(entry.attachments) ? entry.attachments.filter(Boolean) : [];
         const files = Array.isArray(entry.files) ? entry.files.filter(Boolean) : [];
         const names = new Set(attachments.map((item) => item.file_name));
-        return [...attachments, ...files.filter((item) => !names.has(item.file_name))].map((item) => {
-          const { html, markdown, plainText } = buildToolBlock({
-            variant: 'file',
-            toolName: item.file_name || 'Attachment',
-            sections: [createCodeSection('Content', item.extracted_content)]
-          });
-          return { text: plainText, markdown, html };
+        return [...attachments, ...files.filter((item) => !names.has(item.file_name))].map((item) => fileSegment(item.file_name, item.extracted_content));
+      }
+
+      function fileSegment(name, content) {
+        const { html, markdown, plainText } = buildToolBlock({
+          variant: 'file',
+          toolName: name || 'Attachment',
+          sections: [createCodeSection('Content', content)]
         });
+        return { text: plainText, markdown, html };
       }
 
       function extractTextFromClaudeToolResult(part) {
@@ -4139,12 +4149,7 @@
         if (stage === 'call' || stage === 'result') {
           const sections = [];
           if (stage === 'call') {
-            if (context.inputText && String(context.inputText).trim()) {
-              const inputSection = createCodeSection('Input', context.inputText, 'json');
-              if (inputSection) {
-                sections.push(inputSection);
-              }
-            }
+            sections.push(...createJsonSections('Input', context.input));
             if (context.message) {
               const messageSection = createTextSection('Message', context.message);
               if (messageSection) {
@@ -4166,7 +4171,7 @@
 
           if (!sections.length) {
             const fallback = stage === 'call'
-              ? [`Tool call: ${context.toolName || ''}`, context.inputText || ''].filter(Boolean).join('\n')
+              ? `Tool call: ${context.toolName || ''}`
               : (context.resultText || `Tool result: ${context.toolName || ''}`);
             return fallback
               ? [{ text: fallback }]
@@ -4208,7 +4213,7 @@
             return;
           }
           if (typeof block === 'string') {
-            const text = block.trim();
+            const text = trimBlankLines(block);
             if (text) {
               const section = createTextSection('Details', text);
               if (section) {
@@ -4235,7 +4240,7 @@
               break;
             }
             case 'text': {
-              const text = typeof block.text === 'string' ? block.text.trim() : '';
+              const text = typeof block.text === 'string' ? trimBlankLines(block.text) : '';
               if (text) {
                 const section = createTextSection('Details', text);
                 if (section) {
@@ -4271,7 +4276,7 @@
             }
             default: {
               if (block.text) {
-                const text = String(block.text).trim();
+                const text = trimBlankLines(String(block.text));
                 if (text) {
                   const section = createTextSection('Details', text);
                   if (section) {
@@ -4281,18 +4286,15 @@
                   break;
                 }
               }
-              const fallback = JSON.stringify(block, null, 2);
-              const section = createCodeSection('Details', fallback, 'json');
-              if (section) {
-                sections.push(section);
-                plainParts.push(section.plainText);
-              }
+              const jsonSections = createJsonSections('Details', block);
+              sections.push(...jsonSections);
+              plainParts.push(...jsonSections.map((section) => section.plainText));
             }
           }
         });
         return {
           sections,
-          plainText: plainParts.filter(Boolean).join('\n').trim()
+          plainText: trimBlankLines(plainParts.filter(Boolean).join('\n'))
         };
       }
 
@@ -4373,12 +4375,9 @@
           extraKeys.forEach((key) => {
             extra[key] = parsed[key];
           });
-          const json = JSON.stringify(extra, null, 2);
-          const section = createCodeSection('Details', json, 'json');
-          if (section) {
-            sections.push(section);
-            plainParts.push(section.plainText);
-          }
+          const jsonSections = createJsonSections('Details', extra, language);
+          sections.push(...jsonSections);
+          plainParts.push(...jsonSections.map((section) => section.plainText));
         }
 
         if (!sections.length) {
@@ -4393,12 +4392,34 @@
         return { sections, plainParts };
       }
 
+      // In JSON a line break is \n and a quote is \", so a text that holds one gets a section of its own.
+      function createJsonSections(heading, value, language = value?.language) {
+        if (typeof value === 'string') {
+          return [createCodeSection(heading, value, 'json')].filter(Boolean);
+        }
+        const texts = [];
+        const paths = new Map();
+        const json = JSON.stringify(value, function takeText(key, item) {
+          const path = [paths.get(this), key].filter(Boolean).join('.');
+          if (item && typeof item === 'object') {
+            paths.set(item, path);
+          }
+          if (typeof item !== 'string' || JSON.stringify(item) === `"${item}"`) {
+            return item;
+          }
+          texts.push(createCodeSection(path, item, typeof language === 'string' ? language : ''));
+          return Array.isArray(this) ? '…' : undefined;
+        }, 2);
+        const rest = texts.length && json === '{}' ? null : createCodeSection(heading, json, 'json');
+        return [rest, ...texts].filter(Boolean);
+      }
+
       function createCodeSection(heading, code, language) {
         if (code === null || code === undefined) {
           return null;
         }
         const value = typeof code === 'string' ? code : JSON.stringify(code, null, 2);
-        const trimmed = value.trim();
+        const trimmed = trimBlankLines(value);
         if (!trimmed) {
           return null;
         }
@@ -4411,6 +4432,11 @@
           markdown: fenceCode(trimmed, language),
           plainText: trimmed
         };
+      }
+
+      /** Drops blank lines around a text, but not the indentation of its first line. */
+      function trimBlankLines(value) {
+        return value.replace(/^(?:[^\S\n]*\n)+/, '').trimEnd();
       }
 
       function fenceCode(code, language = '') {
@@ -4443,7 +4469,7 @@
           return null;
         }
         const value = typeof text === 'string' ? text : String(text);
-        const trimmed = value.trim();
+        const trimmed = trimBlankLines(value);
         if (!trimmed) {
           return null;
         }
@@ -4973,7 +4999,7 @@
         const updated = formatFullTimestamp(conversation.updatedAt);
         const link = buildProviderUrl(conversation);
         const headerLines = [
-          `# ${conversation.title}`,
+          `# ${escapeMarkdown(conversation.title)}`,
           '',
           `- Provider: ${provider}`,
           created ? `- Created: ${created}` : null,
@@ -4987,13 +5013,20 @@
         const messageLines = conversation.messages.map((message) => {
           const timestamp = message.timestamp ? formatFullTimestamp(message.timestamp) : '';
           const header = `### ${formatRoleLabel(message.role)}${timestamp ? ` — ${timestamp}` : ''}`;
-          const body = message.textSegments
-            .map((segment) => segment.markdown || segment.text)
+          const body = messageBlocks(message)
+            .map((block) => closeFence(block.markdown))
             .join('\n\n');
           return `${header}\n\n${body}`;
         });
 
         return [...headerLines, ...messageLines].join('\n\n');
+      }
+
+      // A message can end inside a code block. In a file that block would take in everything after it.
+      function closeFence(markdown) {
+        const { raw } = marked.lexer(`${markdown}\n\n# next`).at(-1);
+        const fence = raw.match(/^ {0,3}(`{3,}|~{3,})/);
+        return fence ? `${markdown}\n${fence[1]}` : markdown;
       }
 
       function triggerDownload(fileName, content) {
