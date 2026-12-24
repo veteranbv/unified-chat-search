@@ -27,6 +27,7 @@ export function loadApp() {
       'init();',
       `globalThis.UCS = {
         parseFileContent,
+        ingestFiles,
         sanitizeHtml,
         exportConversations,
         addConversationsToState,
@@ -47,6 +48,8 @@ export function loadApp() {
   if (!window.UCS) {
     throw new Error('page script did not expose UCS');
   }
+  // JSZip yields through postMessage in a browser. jsdom does not deliver that, so give it the Node timer.
+  window.setImmediate = setImmediate;
   cdnScripts().forEach(({ source }) => window.eval(source));
   const downloads = [];
   let blob = null;
@@ -76,6 +79,15 @@ export function openApp(payload) {
     };
   };
   return { ...app, open };
+}
+
+/** A ChatGPT chat. Each message is its author, content and other fields, in order. */
+export function chatGptChat(title, ...messages) {
+  const mapping = {};
+  messages.forEach((message, index) => {
+    mapping[index] = { id: String(index), parent: index ? String(index - 1) : null, children: [], message };
+  });
+  return { conversation_id: title, title, create_time: 1750000000, mapping, current_node: String(messages.length - 1) };
 }
 
 export function claudeChat(name, ...contents) {
