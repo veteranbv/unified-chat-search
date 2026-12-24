@@ -66,6 +66,24 @@ test('files in claude messages are kept, also when there is no other text', () =
   assert.ok(conversation.textForSearch.includes('12 pineapples'));
 });
 
+test('files in chatgpt messages are listed by name, also when there is no text', () => {
+  const upload = (parts, attachments) => ({ author: { role: 'user' }, content: { parts }, metadata: { attachments } });
+  const image = { content_type: 'image_asset_pointer', asset_pointer: 'sediment://file_1' };
+  const { window, open } = openApp([chatGptChat(
+    'Uploads',
+    upload([''], [{ id: 'file_0', name: 'budget-2025.xlsx', mime_type: 'text/csv', size: 9 }]),
+    upload([image, 'What is this?'], [{ id: 'file_1', name: 'photo.png' }, null, { id: 'file_2' }]),
+    upload(['go'], { name: 'no list' }),
+    { ...user('end'), metadata: null }
+  )]);
+  const { messages } = open('Uploads');
+  assert.deepEqual(messages.map((message) => [...message.querySelectorAll('.tool-block')].map((node) => node.textContent)), [['Filebudget-2025.xlsx'], ['Filephoto.png'], [], []]);
+  assert.match(messages[1].textContent, /What is this\?/);
+  window.UCS.state.search.query = 'budget-2025';
+  window.UCS.applySearch();
+  assert.equal(window.UCS.state.search.results.length, 1);
+});
+
 async function ingest(name, bytes) {
   const { window } = loadApp();
   await window.UCS.ingestFiles([new window.File([bytes], name)]);
