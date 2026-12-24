@@ -211,6 +211,7 @@ Conversations are normalized to a unified structure:
 - **Local Processing**: All operations execute in your browser's JavaScript runtime
 - **No Network Requests**: After loading CDN libraries, operates entirely offline
 - **No Remote Images**: An image in a message is shown as a link and not loaded, so its server does not learn that you opened the chat. The image opens in a new tab if you click the link
+- **Links Open in a New Tab**: A link in a message leaves this page and the loaded chats as they are, and the site does not learn which page you came from
 - **HTML Sanitization**: User content is sanitized before rendering to prevent XSS attacks
 - **No Analytics**: No tracking, telemetry, or analytics of any kind
 - **No Data Persistence**: Conversations are loaded into memory and cleared on page reload

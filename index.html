@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-oTIUZT4PPux5J/CZ7imINijzGyfpfR67z1mSDlis9Ig='
+    script-src 'sha256-t5QYZsk9K0nh3tbPGYJaLojkA2GkTEQx12kdefG4eB8='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -3509,6 +3509,11 @@
         }
         toRemove.forEach((node) => node.remove());
         template.content.querySelectorAll('img').forEach((image) => image.replaceWith(createImageNote(image)));
+        // In the same tab, a link would replace this page and the loaded chats would be gone.
+        template.content.querySelectorAll('a[href]').forEach((link) => {
+          link.setAttribute('target', '_blank');
+          link.setAttribute('rel', 'noopener noreferrer');
+        });
         return template.innerHTML;
       }
 
@@ -3518,8 +3523,6 @@
         const note = document.createElement(url && !image.closest('a') ? 'a' : 'span');
         if (note.tagName === 'A') {
           note.href = url;
-          note.target = '_blank';
-          note.rel = 'noopener noreferrer';
         }
         note.className = 'image-note';
         const alt = (image.getAttribute('alt') || '').trim();
