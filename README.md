@@ -134,7 +134,7 @@ Supported file types:
 2. Use **"Select All"** to select all visible/filtered conversations
 3. Click **"Export Selected"** to configure export options:
    - **Single file**: Combine all selected conversations into one Markdown file (even from different providers)
-   - **Separate files**: Export each conversation as an individual Markdown file
+   - **Separate files**: Export each conversation as an individual Markdown file. Several conversations are saved as one ZIP
    - **Filename prefix**: Add an optional prefix for organization
 4. Downloads are generated client-side as `.md` files
 
