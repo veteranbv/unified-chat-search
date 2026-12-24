@@ -79,15 +79,29 @@ test('the raw view shows the text without formatting', () => {
   assert.equal(window.getComputedStyle(answer).whiteSpace, 'pre-wrap');
 });
 
-test('exported tool blocks are markdown, not html', async () => {
-  const { window, downloads, open } = openApp([claudeChat('Export', 'go', [toolCall, toolResult])]);
+test('text parts of one message share their link definitions', () => {
+  const text = (value) => ({ type: 'text', text: value });
+  const { open } = openApp([claudeChat('Parts', 'go', [
+    text('See [docs][ref].'), text('[ref]: https://example.com/'), toolResult, text('**after**'), text('[docs][ref]')
+  ])]);
+  const [, answer] = open('Parts').messages;
+  assert.deepEqual([...answer.children].map((node) => node.textContent.trim().slice(0, 11)), ['See docs.', 'Tool Result', 'after', '[docs][ref]']);
+  assert.equal(answer.querySelector('a').href, 'https://example.com/');
+});
+
+async function exported(...parts) {
+  const { window, downloads, open } = openApp([claudeChat('Export', 'go', parts)]);
   window.UCS.exportConversations([open('Export').conversation], { mode: 'separate' });
   const text = await new Promise((resolve) => {
     const reader = new window.FileReader();
     reader.onload = () => resolve(reader.result);
     reader.readAsText(downloads[0].blob);
   });
-  assert.equal(text.split('### Assistant\n\n')[1], [
+  return text.split('### Assistant\n\n')[1];
+}
+
+test('exported tool blocks are markdown, not html', async () => {
+  assert.equal(await exported(toolCall, toolResult), [
     '**Tool Call: my_bash_tool**',
     'Integration: Shell',
     'Input:',
@@ -98,4 +112,17 @@ test('exported tool blocks are markdown, not html', async () => {
     'Result:',
     '```\none_a_\ntwo\n\n# three <b>\n```'
   ].join('\n\n'));
+});
+
+test('tables and links in tool blocks are exported as markdown', async () => {
+  const result = (display) => ({ type: 'tool_result', name: 'web', display_content: display });
+  const text = await exported(
+    result({ type: 'table', table: [['Name', 'a|b'], ['first_one_', '1\n2'], ['<b>', 3, null, 'extra']] }),
+    result({ type: 'rich_link', link: { title: 'My [page]', url: 'https://example.com/a b', source: 'Web' } }),
+    result({ type: 'rich_content', content: [{ title: 'One', url: 'https://example.com/1' }, { title: 'No *link*' }] })
+  );
+  const [, table, link, list] = text.split('**Tool Result: web**\n\n').map((part) => part.trim());
+  assert.equal(table, 'Table:\n\n| Name | a\\|b |  |  |\n| --- | --- | --- | --- |\n| first\\_one\\_ | 1<br>2 |  |  |\n| \\<b\\> | 3 |  | extra |');
+  assert.equal(link, 'Link:\n\n[My \\[page\\]](<https://example.com/a%20b>) — Web');
+  assert.equal(list, 'Items:\n\n- [One](<https://example.com/1>)\n- No \\*link\\*');
 });

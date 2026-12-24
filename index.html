@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-PLqhVwknvJ+23QGMuxK+p6BwY6WvVSI/6QFZJowkiNg='
+    script-src 'sha256-NocXPqRZVtZkK/aVnTqxZtYZWQklVIfAce7hQfksdGQ='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -3382,8 +3382,19 @@
           return;
         }
 
-        const html = message.textSegments
-          .map((segment) => segment.html || renderMarkdown(segment.markdown || segment.text, { breaks: message.role === 'user' }))
+        // Text parts that follow each other are one document, so a link can use a definition in the next part.
+        const blocks = [];
+        message.textSegments.forEach((segment) => {
+          const markdown = segment.markdown || segment.text;
+          const previous = blocks[blocks.length - 1];
+          if (segment.html || !previous || previous.html) {
+            blocks.push({ html: segment.html, markdown });
+          } else {
+            previous.markdown += `\n\n${markdown}`;
+          }
+        });
+        const html = blocks
+          .map((block) => block.html || renderMarkdown(block.markdown, { breaks: message.role === 'user' }))
           .join('\n');
         container.innerHTML = sanitizeHtml(html);
       }
@@ -4331,6 +4342,25 @@
         return `${fence}${String(language || '').trim()}\n${code}\n${fence}`;
       }
 
+      function escapeMarkdown(value) {
+        return String(value ?? '').trim().replace(/[\\`*_[\]<>|~&#]/g, '\\$&');
+      }
+
+      function markdownLink(title, url) {
+        const target = url.replace(/[<>\s]/g, encodeURIComponent);
+        return target ? `[${escapeMarkdown(title)}](<${target}>)` : escapeMarkdown(title);
+      }
+
+      function markdownTable(rows) {
+        const width = Math.max(...rows.map((row) => row.length));
+        const lines = rows.map((row) => {
+          const cells = Array.from({ length: width }, (_, index) => escapeMarkdown(row[index]).replace(/\s*\n\s*/g, '<br>'));
+          return `| ${cells.join(' | ')} |`;
+        });
+        lines.splice(1, 0, `| ${Array(width).fill('---').join(' | ')} |`);
+        return lines.join('\n');
+      }
+
       function createTextSection(heading, text) {
         if (text === null || text === undefined) {
           return null;
@@ -4369,6 +4399,7 @@
         return {
           heading,
           contentHtml: tableHtml,
+          markdown: markdownTable(rows),
           plainText
         };
       }
@@ -4407,6 +4438,7 @@
         return {
           heading: 'Link',
           contentHtml: parts.join(''),
+          markdown: [markdownLink(title, url), ...[subtitles, source].filter(Boolean).map(escapeMarkdown)].join(' — '),
           plainText: plainParts.join(' — ')
         };
       }
@@ -4418,6 +4450,7 @@
         }
         const listItems = [];
         const plainParts = [];
+        const markdownItems = [];
         items.forEach((item) => {
           const title = typeof item.title === 'string' ? item.title : (item.url || '');
           const url = typeof item.url === 'string' ? item.url : '';
@@ -4448,6 +4481,7 @@
           }
           if (plainEntry.length) {
             plainParts.push(plainEntry.join(' — '));
+            markdownItems.push(`- ${[markdownLink(title || url, url), ...[subtitles, source].filter(Boolean).map(escapeMarkdown)].join(' — ')}`);
           }
         });
         if (!listItems.length) {
@@ -4456,6 +4490,7 @@
         return {
           heading: 'Items',
           contentHtml: `<ul class="tool-rich-list">${listItems.join('')}</ul>`,
+          markdown: markdownItems.join('\n'),
           plainText: plainParts.join('\n')
         };
       }
