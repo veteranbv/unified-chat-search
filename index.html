@@ -3415,7 +3415,8 @@
       function sanitizeHtml(input) {
         const template = document.createElement('template');
         template.innerHTML = input;
-        const blockedTags = new Set(['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta']);
+        // SVG animate and set can write a javascript: href after this check has run.
+        const blockedTags = new Set(['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta', 'animate', 'set']);
         const urlAttributes = new Set(['href', 'src', 'action', 'formaction', 'poster', 'xlink:href']);
 
         const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_ELEMENT, null);
