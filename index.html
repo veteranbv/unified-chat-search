@@ -5,13 +5,13 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-7RMD40mVUdmNlbdO0K6B1HGKztAQThxXB6BuZXK7Ibg='
+    script-src 'sha256-oTIUZT4PPux5J/CZ7imINijzGyfpfR67z1mSDlis9Ig='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
     style-src 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css;
     font-src https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/webfonts/;
-    img-src data: https:;
+    img-src data:;
     base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Unified Chat Search</title>
@@ -1574,7 +1574,10 @@
       font-size: 0.9rem;
     }
 
-    .message-content img,
+    .message-content .image-note {
+      font-style: italic;
+    }
+
     .message-content video,
     .message-content iframe {
       max-width: 100%;
@@ -1958,7 +1961,7 @@
                 <span>Messages</span>
               </label>
               <label class="scope-option">
-                <input id="scope-exact" type="checkbox">
+                <input id="scope-exact" type="checkbox" checked>
                 <span>Exact match</span>
               </label>
             </fieldset>
@@ -2231,6 +2234,7 @@
           metaUuid: 'UUID',
           metaSource: 'Source',
           emptyConversation: 'No messages available.',
+          imageNotLoaded: (alt) => (alt ? `Image not loaded: ${alt}` : 'Image not loaded'),
           collapseSection: 'Collapse section',
           expandSection: 'Expand section',
           searchCount: (visible, total) => {
@@ -2341,7 +2345,7 @@
           query: '',
           scopeTitles: true,
           scopeMessages: true,
-          exact: false,
+          exact: true,
           results: null
         },
         fuse: null
@@ -2665,7 +2669,7 @@
             const parsed = JSON.parse(storedScopes);
             state.search.scopeTitles = parsed.scopeTitles !== undefined ? Boolean(parsed.scopeTitles) : true;
             state.search.scopeMessages = parsed.scopeMessages !== undefined ? Boolean(parsed.scopeMessages) : true;
-            state.search.exact = parsed.exact !== undefined ? Boolean(parsed.exact) : false;
+            state.search.exact = parsed.exact !== undefined ? Boolean(parsed.exact) : true;
           } catch (error) {
             // ignore malformed preference
           }
@@ -3504,7 +3508,24 @@
           });
         }
         toRemove.forEach((node) => node.remove());
+        template.content.querySelectorAll('img').forEach((image) => image.replaceWith(createImageNote(image)));
         return template.innerHTML;
+      }
+
+      // Loading an image would tell its server that this chat was opened, so link to it instead.
+      function createImageNote(image) {
+        const url = image.getAttribute('src');
+        const note = document.createElement(url && !image.closest('a') ? 'a' : 'span');
+        if (note.tagName === 'A') {
+          note.href = url;
+          note.target = '_blank';
+          note.rel = 'noopener noreferrer';
+        }
+        note.className = 'image-note';
+        const alt = (image.getAttribute('alt') || '').trim();
+        // "image" is only the name this page gives an uploaded ChatGPT image
+        note.textContent = getStrings().imageNotLoaded(alt === 'image' ? '' : alt);
+        return note;
       }
 
       function formatRoleLabel(role) {

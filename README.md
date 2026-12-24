@@ -27,7 +27,7 @@ Unified Chat Search lets you load conversation exports from ChatGPT and Claude, 
 ![User Interface](images/image_user_interface.png)
 
 - **Multi-Provider Support**: Load conversations from ChatGPT and Claude simultaneously
-- **Fuzzy Search**: Search across conversation titles and message content with real-time results
+- **Search**: Find text in conversation titles and message content with real-time results. Turn off **Exact match** to also get similar words
 - **Rich Message Display**: Render messages with markdown support, code syntax highlighting, and tool/function call blocks
 - **Flexible Export**: Export selected conversations as single or separate Markdown files
 - **Batch Operations**: Select multiple conversations for bulk export with "Select All" functionality
@@ -117,7 +117,7 @@ Supported file types:
 - Type in the search bar to find conversations by title or content
 - Toggle **search scope** to search titles only or full message content
 - Search results update in real-time as you type
-- Uses fuzzy matching for flexible searching
+- Finds chats that contain your text exactly as typed, in upper or lower case. Turn off **Exact match** to include similar spellings, which also brings in chats that do not contain the word
 - Search across **multiple providers simultaneously**—find conversations from both ChatGPT and Claude in one unified search
 
 ### 3. View Conversations
@@ -167,7 +167,7 @@ All dependencies are loaded from CDN—no package manager required:
 ### Key Components
 
 - **Conversation Normalization**: Detects and normalizes ChatGPT and Claude conversation formats into a unified schema
-- **Search Engine**: Configurable fuzzy search with title-only or full-content modes using Fuse.js
+- **Search Engine**: Exact search by default, optional fuzzy search using Fuse.js, both with title-only or full-content modes
 - **Markdown Renderer**: Secure HTML sanitization with code block enhancement and syntax highlighting
 - **Export Engine**: Generates formatted Markdown files with metadata and proper escaping
 - **State Management**: localStorage-based preference and state persistence
@@ -210,6 +210,7 @@ Conversations are normalized to a unified structure:
 
 - **Local Processing**: All operations execute in your browser's JavaScript runtime
 - **No Network Requests**: After loading CDN libraries, operates entirely offline
+- **No Remote Images**: An image in a message is shown as a link and not loaded, so its server does not learn that you opened the chat. The image opens in a new tab if you click the link
 - **HTML Sanitization**: User content is sanitized before rendering to prevent XSS attacks
 - **No Analytics**: No tracking, telemetry, or analytics of any kind
 - **No Data Persistence**: Conversations are loaded into memory and cleared on page reload
@@ -290,7 +291,7 @@ The JavaScript is organized into logical sections:
 - **Initialization**: Setup, event binding, preference restoration
 - **File Processing**: ZIP handling, JSON parsing, format detection, normalization
 - **UI Rendering**: Conversation list, message display, metadata rendering
-- **Search**: Fuzzy search implementation with Fuse.js
+- **Search**: Exact and fuzzy search, the latter with Fuse.js
 - **Export**: Markdown generation and file downloads
 - **Utilities**: Helper functions for formatting, sanitization, and DOM manipulation
 
