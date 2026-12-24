@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-NocXPqRZVtZkK/aVnTqxZtYZWQklVIfAce7hQfksdGQ='
+    script-src 'sha256-L9a7KRR1nVowUNd8isF8Gwhyk2EMBvrXh4or5hLVWY4='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -3597,7 +3597,8 @@
           }
           const lower = relativePath.toLowerCase();
           const normalizedPath = lower.replace(/\\/g, '/');
-          const isConversationFile = /(^|\/)conversations\.json$/.test(normalizedPath);
+          // Large ChatGPT exports are split into conversations-000.json, conversations-001.json and so on.
+          const isConversationFile = /(^|\/)conversations(-\d+)?\.json$/.test(normalizedPath);
           if (isConversationFile) {
             entries.push({ relativePath, entry });
           }
@@ -3611,32 +3612,31 @@
           };
         }
 
-        let added = 0;
-        let sources = 0;
+        const conversations = [];
+        const providerCounts = {};
         const warnings = [];
 
         for (const { relativePath, entry } of entries) {
           try {
             const content = await entry.async('string');
-            const label = `${file.name} – ${relativePath}`;
-            const result = registerJsonPayload(content, label, 'zip');
-            added += result.added;
-            if (result.added > 0) {
-              sources += 1;
-            }
-            if (result.warnings.length) {
-              warnings.push(...result.warnings.map((warning) => `${label}: ${warning}`));
-            }
+            const result = parseFileContent(content, file.name);
+            result.conversations.forEach((conversation) => conversations.push(conversation));
+            Object.entries(result.providerCounts).forEach(([provider, count]) => {
+              providerCounts[provider] = (providerCounts[provider] || 0) + count;
+            });
+            warnings.push(...result.warnings.map((warning) => `${relativePath}: ${warning}`));
           } catch (error) {
-            warnings.push(`${file.name} – ${relativePath}: ${error.message}`);
+            warnings.push(`${relativePath}: ${error.message}`);
           }
         }
 
-        if (!added) {
+        if (!conversations.length) {
           warnings.push(`No conversations parsed from ${file.name}`);
+          return { added: 0, sources: 0, warnings };
         }
 
-        return { added, sources, warnings };
+        addConversationsToState(conversations, generateId('zip'), file.name, providerCounts);
+        return { added: conversations.length, sources: 1, warnings };
       }
 
       function parseFileContent(text, fileName) {
@@ -3690,10 +3690,16 @@
             return;
           }
           let normalizedConversation;
-          if (provider === PROVIDERS.chatgpt) {
-            normalizedConversation = normalizeChatGptConversation(conversation);
-          } else {
-            normalizedConversation = normalizeClaudeConversation(conversation);
+          try {
+            if (provider === PROVIDERS.chatgpt) {
+              normalizedConversation = normalizeChatGptConversation(conversation);
+            } else {
+              normalizedConversation = normalizeClaudeConversation(conversation);
+            }
+          } catch (error) {
+            // One damaged chat must not keep the others from loading.
+            warnings.push(`Could not read the conversation at index ${index}`);
+            return;
           }
           if (!normalizedConversation) {
             return;
@@ -3730,10 +3736,10 @@
       }
 
       function detectProvider(conversation) {
-        if (conversation.mapping) {
+        if (conversation?.mapping) {
           return PROVIDERS.chatgpt;
         }
-        if (conversation.chat_messages) {
+        if (conversation?.chat_messages) {
           return PROVIDERS.claude;
         }
         return '';
@@ -3779,7 +3785,7 @@
           }
           const role = message.author?.role || 'assistant';
           const timestamp = extractChatGptTimestamp(message);
-          const textSegments = flattenChatGptContent(message.content);
+          const textSegments = flattenChatGptContent(message);
           if (!textSegments.length) {
             return;
           }
@@ -3792,7 +3798,7 @@
           });
         });
 
-        const title = conversation.title || conversation.gizmo_title || 'Untitled Chat';
+        const title = String(conversation.title || conversation.gizmo_title || 'Untitled Chat');
         const uid = `${PROVIDERS.chatgpt}-${conversation.conversation_id || conversation.id || generateId('chatgpt')}`;
         const createdAt = coerceTimestamp(conversation.create_time);
         const updatedAt = coerceTimestamp(conversation.update_time);
@@ -3817,9 +3823,13 @@
         };
       }
 
-      function flattenChatGptContent(content) {
+      function flattenChatGptContent(message) {
+        const { content } = message;
         const segments = [];
-        const parts = content?.parts || [];
+        if (!Array.isArray(content.parts)) {
+          return flattenChatGptToolContent(message);
+        }
+        const parts = content.parts;
         parts.forEach((part) => {
           if (typeof part === 'string') {
             if (part.trim()) {
@@ -3858,6 +3868,33 @@
           }
         });
         return segments;
+      }
+
+      // Code runs, their results, quoted pages and thinking have their own fields instead of parts.
+      function flattenChatGptToolContent({ author, content, recipient }) {
+        if (Array.isArray(content.thoughts)) {
+          return thinkingSegments(content.thoughts.map((item) => item?.content || item?.summary || '').join('\n\n'));
+        }
+        if (typeof content.text !== 'string' || !content.text.trim()) {
+          return [];
+        }
+        const isCall = content.content_type === 'code';
+        const language = content.language === 'unknown' ? '' : content.language;
+        const { html, markdown, plainText } = buildToolBlock({
+          variant: isCall ? 'call' : 'result',
+          toolName: isCall ? (recipient === 'all' ? '' : recipient) : author?.name,
+          sections: [
+            content.url && createLinkSection(content),
+            createCodeSection(isCall ? 'Code' : 'Output', content.text, isCall ? language : '')
+          ],
+          isError: content.content_type === 'system_error'
+        });
+        return [{ text: plainText, markdown, html }];
+      }
+
+      function thinkingSegments(value) {
+        const text = value.trim();
+        return text ? [{ text: `[Thinking] ${text}`, markdown: text.replace(/^/gm, '> ') }] : [];
       }
 
       function extractChatGptTimestamp(message) {
@@ -3918,7 +3955,7 @@
           });
         });
 
-        const title = conversation.name || 'Untitled Chat';
+        const title = String(conversation.name || 'Untitled Chat');
         const uid = `${PROVIDERS.claude}-${conversation.uuid || generateId('claude')}`;
         const createdAt = conversation.created_at ? coerceTimestamp(conversation.created_at) : null;
         const updatedAt = conversation.updated_at ? coerceTimestamp(conversation.updated_at) : null;
@@ -4016,11 +4053,8 @@
                 });
               }
             });
-          } else if (type === 'thinking' && part.text) {
-            const thinkingText = part.text.trim();
-            if (thinkingText) {
-              segments.push({ text: `[Thinking] ${thinkingText}`, markdown: `> ${thinkingText}` });
-            }
+          } else if (type === 'thinking') {
+            segments.push(...thinkingSegments(part.thinking || part.text || ''));
           } else if (type === 'voice_note' && part.audio) {
             segments.push({ text: '[Voice note attachment]' });
           } else {
@@ -4041,7 +4075,23 @@
           segments.push({ text: entry.text.trim(), markdown: entry.text.trim() });
         }
 
+        segments.push(...flattenClaudeFiles(entry));
         return segments;
+      }
+
+      // The text of a pasted or attached file is in attachments. Images and other files have only a name.
+      function flattenClaudeFiles(entry) {
+        const attachments = Array.isArray(entry.attachments) ? entry.attachments.filter(Boolean) : [];
+        const files = Array.isArray(entry.files) ? entry.files.filter(Boolean) : [];
+        const names = new Set(attachments.map((item) => item.file_name));
+        return [...attachments, ...files.filter((item) => !names.has(item.file_name))].map((item) => {
+          const { html, markdown, plainText } = buildToolBlock({
+            variant: 'file',
+            toolName: item.file_name || 'Attachment',
+            sections: [createCodeSection('Content', item.extracted_content)]
+          });
+          return { text: plainText, markdown, html };
+        });
       }
 
       function extractTextFromClaudeToolResult(part) {
@@ -4501,6 +4551,7 @@
         const badgeMap = {
           call: 'Tool Call',
           result: 'Tool Result',
+          file: 'File',
           info: 'Info'
         };
         const badgeLabel = badgeMap[variant] || 'Info';
