@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-OLhpubw7LyuZn2hHJZfkgQNUIKUFeBH346ZTzhIMNyQ='
+    script-src 'sha256-7RMD40mVUdmNlbdO0K6B1HGKztAQThxXB6BuZXK7Ibg='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -768,7 +768,7 @@
     }
 
     .conversation-card:hover,
-    .conversation-card[aria-selected="true"] {
+    .conversation-card.open {
       border-color: rgba(16, 163, 127, 0.35);
       transform: translateY(-2px);
       box-shadow: 0 28px 60px rgba(16, 163, 127, 0.2);
@@ -782,7 +782,7 @@
     }
 
     body.dark-mode .conversation-card:hover,
-    body.dark-mode .conversation-card[aria-selected="true"] {
+    body.dark-mode .conversation-card.open {
       border-color: rgba(16, 163, 127, 0.4);
       background: rgba(33, 40, 56, 0.94);
       box-shadow: 0 26px 54px rgba(16, 163, 127, 0.28);
@@ -793,7 +793,19 @@
       font-weight: 600;
       color: var(--text-primary);
       margin-bottom: 2px;
-      padding-right: 28px;
+      margin-right: 28px;
+      padding: 0;
+      border: 0;
+      background: none;
+      text-align: left;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+    }
+
+    .conversation-card .title:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 4px;
+      border-radius: 4px;
     }
 
     .conversation-card .timestamp {
@@ -2047,7 +2059,8 @@
 
       <section id="conversation-meta" class="conversation-meta" aria-live="polite"></section>
 
-      <section id="conversation-content" class="conversation-content" aria-live="polite">
+      <section id="conversation-content" class="conversation-content" aria-live="polite" tabindex="0"
+        aria-labelledby="conversation-title">
         <div class="empty-state" id="empty-state">
           <i class="fas fa-inbox" aria-hidden="true"></i>
           <p>Load conversations to start exploring.</p>
@@ -2114,7 +2127,7 @@
           </label>
           <label class="radio-option">
             <input type="radio" name="export-mode" value="separate">
-            <span>Separate Markdown file per chat</span>
+            <span>Separate Markdown file per chat, several chats in a ZIP</span>
           </label>
         </fieldset>
         <fieldset>
@@ -2205,7 +2218,7 @@
           rememberScroll: 'Remember scroll position per chat',
           exportModalTitle: 'Export conversations',
           exportCombined: 'Single Markdown file with all selected chats',
-          exportSeparate: 'Separate Markdown file per chat',
+          exportSeparate: 'Separate Markdown file per chat, several chats in a ZIP',
           filenamePrefix: 'Optional prefix (e.g. TeamSync-)',
           exportAction: 'Export',
           cancel: 'Cancel',
@@ -2242,7 +2255,9 @@
           importNothingNew: 'No new conversations',
           importProblems: (problems) => `Not loaded: ${problems.slice(0, 3).join(' · ')}${problems.length > 3 ? ` · +${problems.length - 3} more` : ''}`,
           removeFile: 'Remove file',
-          exportSuccess: 'Chats exported'
+          exportSuccess: 'Chats exported',
+          exportFailed: (reason) => `The chats could not be exported: ${reason}`,
+          selectChat: (title) => `Select ${title}`
         }
       };
 
@@ -3081,13 +3096,13 @@
         card.className = 'conversation-card';
         card.setAttribute('role', 'listitem');
         card.dataset.conversationId = conversation.uid;
-        card.setAttribute('aria-selected', conversation.uid === state.currentConversationId ? 'true' : 'false');
 
         const selectionBox = document.createElement('div');
         selectionBox.className = 'selection-box';
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.checked = state.selectedIds.has(conversation.uid);
+        checkbox.setAttribute('aria-label', strings.selectChat(conversation.title));
         checkbox.addEventListener('click', (event) => {
           event.stopPropagation();
           toggleSelection(conversation.uid, checkbox.checked);
@@ -3096,7 +3111,9 @@
         card.appendChild(selectionBox);
 
         const header = document.createElement('header');
-        const title = document.createElement('div');
+        // A button, so the chat can be opened with the keyboard. Its click reaches the handler of the list.
+        const title = document.createElement('button');
+        title.type = 'button';
         title.className = 'title';
         title.textContent = conversation.title;
         if (searchTerms.length) {
@@ -3145,7 +3162,14 @@
           card.appendChild(preview);
         }
 
+        markOpenCard(card);
         return card;
+      }
+
+      function markOpenCard(card) {
+        const isOpen = card.dataset.conversationId === state.currentConversationId;
+        card.classList.toggle('open', isOpen);
+        card.querySelector('.title').setAttribute('aria-current', String(isOpen));
       }
 
       function handleConversationListClick(event) {
@@ -3216,8 +3240,8 @@
 
       function renderConversation(conversationId, options = {}) {
         const { preserveScroll = false } = options;
+        const currentScroll = elements.conversationContent.scrollTop;
         if (state.preferences.rememberScroll && !preserveScroll && state.currentConversationId) {
-          const currentScroll = elements.conversationContent.scrollTop;
           state.scrollPositions.set(state.currentConversationId, currentScroll);
         }
 
@@ -3229,9 +3253,7 @@
         state.currentConversationId = conversationId;
         shownConversation = conversation;
 
-        Array.from(elements.conversationList.children).forEach((node) => {
-          node.setAttribute('aria-selected', node.dataset.conversationId === conversationId ? 'true' : 'false');
-        });
+        Array.from(elements.conversationList.children).forEach(markOpenCard);
 
         const activeTerms = getActiveSearchTerms();
         elements.conversationTitle.textContent = conversation.title;
@@ -3246,16 +3268,9 @@
         elements.providerLink.disabled = !hasLink;
         elements.exportCurrent.disabled = false;
 
-        if (state.preferences.rememberScroll) {
-          const storedScroll = state.scrollPositions.get(conversationId);
-          if (typeof storedScroll === 'number') {
-            elements.conversationContent.scrollTop = storedScroll;
-          } else {
-            elements.conversationContent.scrollTop = 0;
-          }
-        } else {
-          elements.conversationContent.scrollTop = 0;
-        }
+        // empty when positions are not remembered
+        const storedScroll = state.scrollPositions.get(conversationId) || 0;
+        elements.conversationContent.scrollTop = preserveScroll ? currentScroll : storedScroll;
       }
 
       function setProviderBadge(provider) {
@@ -4646,8 +4661,8 @@
           fuseOptions.push('textForSearch');
         }
         if (!fuseOptions.length) {
+          state.search.results = [];
           renderConversationList([]);
-          updateSearchCount(0, state.conversations.length);
           return;
         }
 
@@ -4887,28 +4902,45 @@
           throw new Error("export mode must be 'separate' or 'combined'");
         }
         const strings = TRANSLATIONS[state.preferences.language] || TRANSLATIONS.en;
-        const safePrefix = prefix ? prefix.replace(/[^a-z0-9-_]/gi, '').trim() : '';
-        if (mode === 'separate') {
-          conversations.forEach((conversation) => {
-            const content = buildMarkdownForConversation(conversation);
-            const fileNameParts = [];
-            if (safePrefix) {
-              fileNameParts.push(safePrefix);
-            }
-            fileNameParts.push(slugify(conversation.title));
-            const fileName = `${fileNameParts.join('') || 'conversation'}.md`;
-            triggerDownload(fileName, content);
-          });
+        const safePrefix = prefix ? prefix.replace(/[^\p{L}\p{M}\p{N}_-]/gu, '') : '';
+        const stamp = new Date().toISOString().replace(/[:T]/g, '-').split('.')[0];
+        const datedName = (fallback) => `${safePrefix.replace(/-+$/, '') || fallback}-${stamp}`;
+        if (mode === 'separate' && conversations.length === 1) {
+          triggerDownload(`${safePrefix}${slugify(conversations[0].title)}.md`, buildMarkdownForConversation(conversations[0]));
           showNotification(strings.exportSuccess);
-          return;
+          return undefined;
+        }
+        if (mode === 'separate') {
+          return exportZip(conversations, safePrefix, `${datedName('conversations')}.zip`);
         }
 
         const chunks = conversations.map((conversation) => buildMarkdownForConversation(conversation));
         const combined = chunks.join('\n\n---\n\n');
-        const stamp = new Date().toISOString().replace(/[:T]/g, '-').split('.')[0];
-        const nameParts = [safePrefix || 'combined', stamp];
-        triggerDownload(`${nameParts.join('-')}.md`, combined);
+        triggerDownload(`${datedName('combined')}.md`, combined);
         showNotification(strings.exportSuccess);
+        return undefined;
+      }
+
+      /** Saves one file per chat in a ZIP. A browser stops a page that starts many downloads at once. */
+      async function exportZip(conversations, prefix, zipName) {
+        const strings = getStrings();
+        try {
+          const archive = new JSZip();
+          const used = new Set();
+          conversations.forEach((conversation) => {
+            const base = `${prefix}${slugify(conversation.title)}`;
+            let name = base;
+            for (let number = 2; used.has(name); number += 1) {
+              name = `${base}-${number}`;
+            }
+            used.add(name);
+            archive.file(`${name}.md`, buildMarkdownForConversation(conversation));
+          });
+          triggerDownload(zipName, await archive.generateAsync({ type: 'blob', compression: 'DEFLATE' }));
+          showNotification(strings.exportSuccess);
+        } catch (error) {
+          showNotification(strings.exportFailed(error.message), 'error', 10000);
+        }
       }
 
       function buildMarkdownForConversation(conversation) {
@@ -4941,7 +4973,7 @@
       }
 
       function triggerDownload(fileName, content) {
-        const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+        const blob = typeof content === 'string' ? new Blob([content], { type: 'text/markdown;charset=utf-8' }) : content;
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
@@ -4979,11 +5011,14 @@
       }
 
       function slugify(value) {
-        return value
+        const slug = value
+          .normalize('NFC')
           .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '')
-          .slice(0, 120) || 'conversation';
+          .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+          .replace(/^-/, '');
+        // A file name holds 255 bytes, and a letter outside ASCII takes up to four.
+        const limit = /[^\x20-\x7e]/.test(slug) ? 60 : 120;
+        return Array.from(slug).slice(0, limit).join('').replace(/-$/, '') || 'conversation';
       }
 
       function debounce(fn, delay = 300) {
