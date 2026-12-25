@@ -17,7 +17,7 @@ test('a chatgpt chat without a usable current_node ends at its last message', ()
   const { open } = openApp([
     chat('missing', (item) => delete item.current_node),
     chat('unknown', (item) => { item.current_node = 'gone'; }),
-    chat('cut off', (item) => { item.current_node = null; item.mapping[1].parent = 'gone'; }),
+    chat('cut off', (item) => { item.current_node = null; item.mapping[0].parent = 'gone'; item.mapping[1].parent = 'gone'; }),
     chat('without times', (item) => {
       delete item.current_node;
       item.mapping.empty = null;
@@ -25,6 +25,16 @@ test('a chatgpt chat without a usable current_node ends at its last message', ()
       item.mapping.start = { parent: null, message: say('user', 'Hello') };
       item.mapping[0].parent = 'start';
       Object.values(item.mapping).forEach((node) => delete node?.message?.create_time);
+    }),
+    chat('time of the update', (item) => {
+      delete item.current_node;
+      item.mapping.other.message = { ...say('assistant', 'No idea.'), update_time: 9 };
+    }),
+    chat('older export', (item) => {
+      delete item.current_node;
+      item.mapping.other.message = say('assistant', 'No idea.');
+      const children = { 0: ['1'], 1: ['2', 'other'], 2: ['3'], 3: [], other: [] };
+      Object.entries(children).forEach(([id, list]) => { item.mapping[id].children = list; });
     }),
     chat('chosen', (item) => { item.current_node = 'other'; }),
     chat('loop', (item) => { item.mapping[0].parent = '3'; })
@@ -35,6 +45,8 @@ test('a chatgpt chat without a usable current_node ends at its last message', ()
   assert.deepEqual(texts('unknown'), latest);
   assert.deepEqual(texts('cut off'), latest);
   assert.deepEqual(texts('without times'), ['Hello', 'Where is the key?', 'No idea.']);
+  assert.deepEqual(texts('time of the update'), ['Where is the key?', 'No idea.']);
+  assert.deepEqual(texts('older export'), ['Where is the key?', 'No idea.'], 'the last reply in the list, as before');
   assert.deepEqual(texts('chosen'), ['Where is the key?', 'No idea.']);
   assert.deepEqual(texts('loop'), latest);
 });

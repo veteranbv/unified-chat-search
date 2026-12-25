@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-3+gukGRUdW3Rlik9f/w4mKzdLnuJOnAphnTz33N2/7Y='
+    script-src 'sha256-lDhUmsNqY8buYX+68UJgSM9uhhKFTlgiDgYisl4pbPM='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -3689,19 +3689,40 @@
 
       function chatGptActivePath(conversation) {
         const mapping = conversation.mapping || {};
-        const path = new Set();
-        let id = mapping[conversation.current_node] ? conversation.current_node : latestLeaf(mapping);
-        while (mapping[id] && !path.has(id)) {
-          path.add(id);
-          id = mapping[id].parent;
+        const seen = new Set();
+        const nodes = [];
+        const walk = (startId, nextId) => {
+          let id = startId;
+          while (id && mapping[id] && !seen.has(id)) {
+            seen.add(id);
+            nodes.push(mapping[id]);
+            id = nextId(mapping[id]);
+          }
+        };
+        if (conversation.current_node && mapping[conversation.current_node]) {
+          walk(conversation.current_node, (node) => node.parent || null);
+          nodes.reverse();
+          return nodes;
         }
-        return Array.from(path, (key) => mapping[key]).reverse();
+        const rootId = Object.keys(mapping).find((key) => {
+          const node = mapping[key];
+          return node && (node.parent === null || node.parent === undefined);
+        });
+        if (mapping[rootId]?.children?.length) {
+          walk(rootId, (node) => {
+            const children = Array.isArray(node.children) ? node.children : [];
+            return children.length ? children[children.length - 1] : null;
+          });
+          return nodes;
+        }
+        // Newer exports name only the parent of a message.
+        walk(latestLeaf(mapping), (node) => node.parent || null);
+        return nodes.reverse();
       }
 
-      // The last message of a chat whose current_node is missing. Newer exports name only the parent of a message.
       function latestLeaf(mapping) {
         const parents = new Set(Object.values(mapping).map((node) => node?.parent));
-        const time = (id) => coerceTimestamp(mapping[id].message?.create_time) || 0;
+        const time = (id) => extractChatGptTimestamp(mapping[id].message || {}) || 0;
         return Object.keys(mapping)
           .filter((id) => mapping[id] && !parents.has(id))
           .reduce((latest, id) => (latest && time(latest) > time(id) ? latest : id), null);
