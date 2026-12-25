@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-5Z3jBDEnVkzBoXh4Xa1CWMz67t7w1rIg6iZUp7y2cgY='
+    script-src 'sha256-tuWXUsH6CjaR1nzhWvPgQzXw9jFNgnzWgioU/8BMsxE='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -2900,7 +2900,8 @@
       }
 
       function sortConversations() {
-        state.conversations.sort((a, b) => {
+        // A sorted copy. The search index refers to chats by their place in the list it was built from.
+        state.conversations = [...state.conversations].sort((a, b) => {
           const timeA = a.sortTimestamp;
           const timeB = b.sortTimestamp;
           if (timeA === timeB) {
