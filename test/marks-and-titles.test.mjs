@@ -37,6 +37,82 @@ test('the marks for sources in a chatgpt answer are not shown', () => {
   assert.equal(found('turn0search3'), 0);
 });
 
+test('the marks for sources in an older chatgpt answer are not shown', () => {
+  const answer = [
+    'The opera opens at nine 【4†source】. It is closed on Monday.【11:0†source】【12†L10-L20】【3†L7】',
+    'Kept: 【4】, 【4†plan.pdf】, 【重要†source】 and `【4†source】`.',
+    '``【5†source】 ` ``',
+    'Between【8†source】',
+    '```text',
+    'Yes 【6†source】',
+    '```',
+    'Press ` first.【7†source】',
+    '',
+    'Then `【9†source】` and ``` too【10†source】',
+    '',
+    '> ~~~',
+    '> `',
+    '>',
+    '> 【13†source】',
+    '> ~~~~',
+    'Next【14†source】',
+    '',
+    '- ```【17†source】',
+    '  Yes【18†source】',
+    '  ```',
+    '- Item【19†source】',
+    '',
+    '<details>',
+    'Try `【20†source】`【21†source】',
+    '</details>',
+    '',
+    '```',
+    '【15†source】',
+    '```js',
+    '',
+    '【16†source】'
+  ].join('\n');
+  const tool = { author: { role: 'tool', name: 'browser' }, content: { content_type: 'text', parts: ['Result 【0†source】'] } };
+  const { open } = openApp([chatGptChat('Older', say('user', 'What is 【4†source】?'), tool, say('assistant', answer))]);
+  const [question, result, reply] = open('Older').conversation.messages.map(({ text }) => text);
+  assert.equal(question, 'What is 【4†source】?');
+  assert.match(result, /Result 【0†source】/);
+  assert.equal(reply, [
+    'The opera opens at nine. It is closed on Monday.',
+    'Kept: 【4】, 【4†plan.pdf】, 【重要†source】 and `【4†source】`.',
+    '``【5†source】 ` ``',
+    'Between',
+    '```text',
+    'Yes 【6†source】',
+    '```',
+    'Press ` first.',
+    '',
+    'Then `【9†source】` and ``` too',
+    '',
+    '> ~~~',
+    '> `',
+    '>',
+    '> 【13†source】',
+    '> ~~~~',
+    'Next',
+    '',
+    '- ```【17†source】',
+    '  Yes【18†source】',
+    '  ```',
+    '- Item',
+    '',
+    '<details>',
+    'Try `【20†source】`',
+    '</details>',
+    '',
+    '```',
+    '【15†source】',
+    '```js',
+    '',
+    '【16†source】'
+  ].join('\n'));
+});
+
 test('marks that cannot be read, and marks in a question, stay as they are', () => {
   const texts = [mark('entity', '["place"]'), mark('entity', '{'), mark('entity', 'null'), mark('image_group', '{"query":["opera"]}'), mark('url', 'only a title'), '\uE200cite', 'cite turn0search3'];
   const question = `What is ${mark('cite', 'turn0search3')}?`;
