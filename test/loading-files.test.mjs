@@ -123,6 +123,26 @@ test('the notice says what was loaded and why the rest was not', async () => {
   assert.match(app.notice()[0], /^Not loaded: many\.json: .* at index 0 · .* at index 1 · .* at index 2 · \+2 more$/);
 });
 
+test('the page says so when its scripts did not load', async () => {
+  for (const name of ['Fuse', 'marked']) {
+    const app = start();
+    const { defaultView } = app.document;
+    const script = defaultView[name];
+    defaultView[name] = undefined;
+    await app.load('a.json', [version('One', '01', 'a')]);
+    assert.match(app.notice()[0], /cdn\.jsdelivr\.net/);
+    assert.equal(app.notice()[1], true);
+    assert.equal(app.timers.length, 0, 'the notice stays');
+    assert.equal(app.document.getElementById('upload-screen').hidden, false);
+    assert.equal(app.document.querySelector('.active'), null, 'nothing is loading');
+    assert.equal(app.files().length, 0);
+
+    defaultView[name] = script;
+    await app.load('a.json', [version('One', '01', 'a')]);
+    assert.deepEqual(app.notice(), ['1 conversations added', false]);
+  }
+});
+
 test('an older notice does not hide a newer one', async () => {
   const app = start();
   await app.load('bad.json', '{');

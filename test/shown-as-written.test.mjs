@@ -269,6 +269,19 @@ test('the title of an exported chat reads as it was written', async () => {
   assert.match(await exportedFile(claudeChat('Plan 1.5, step (a)', 'go')), /^# Plan 1\.5, step \(a\)\n/);
 });
 
+test('names in exported tool blocks read as they were written', async () => {
+  const names = ['__init__.py', '*draft*', 'List<String>.java', 'a`b`.txt', '~~old~~.doc', 'R&amp;D.pdf', 'C:\\dir\\', 'my_bash_tool', "Zoë's plan [1], v2 & more.pdf"];
+  for (const name of names) {
+    const chat = claudeChat('Names', [{ type: 'tool_use', name, integration_name: name, input: { [name]: 'a\nb' } }]);
+    chat.chat_messages[0].files = [{ file_name: name }];
+    const text = await exportedFile(chat);
+    const { document } = new JSDOM(marked.parse(text.split(/^### .*\n\n/m)[1])).window;
+    const [call, integration, input, file] = [...document.querySelectorAll('p')].map((node) => node.textContent);
+    assert.deepEqual([call, integration, input, file], [`Tool Call: ${name}`, `Integration: ${name}`, `${name}:`, `File: ${name}`]);
+  }
+  assert.match(await exported(toolCall), /^\*\*Tool Call: my_bash_tool\*\*\n/, 'a name that needs no change stays as it is');
+});
+
 test('exported tool blocks are markdown, not html', async () => {
   assert.equal(await exported(toolCall, toolResult), [
     '**Tool Call: my_bash_tool**',

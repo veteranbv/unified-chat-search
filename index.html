@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-lDhUmsNqY8buYX+68UJgSM9uhhKFTlgiDgYisl4pbPM='
+    script-src 'sha256-vti+ngmrR8I0LDsyDx/EomzhUelE6tU28OmjfYd3cEU='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -2162,6 +2162,7 @@
           },
           importSuccess: (count) => `${count} conversations added`,
           importNothingNew: 'No new conversations',
+          scriptsMissing: 'This page needs scripts from cdn.jsdelivr.net that did not load. Check your connection and your content blocker, then reload the page.',
           importProblems: (problems) => `Not loaded: ${problems.slice(0, 3).join(' · ')}${problems.length > 3 ? ` · +${problems.length - 3} more` : ''}`,
           removeFile: 'Remove file',
           exportSuccess: 'Chats exported',
@@ -2795,8 +2796,12 @@
         if (!files.length) {
           return;
         }
-        setLoading(true);
         const strings = getStrings();
+        if (typeof Fuse === 'undefined' || typeof marked === 'undefined') {
+          showNotification(strings.scriptsMissing, 'error', 0);
+          return;
+        }
+        setLoading(true);
         const problems = [];
         let added = 0;
         let loadedFiles = 0;
@@ -4383,6 +4388,11 @@
         return String(value ?? '').trim().replace(/[\\`*_[\]<>|~&#]/g, '\\$&');
       }
 
+      // A Markdown viewer shows __init__.py as init.py. Only names that it would change are escaped.
+      function asWritten(name) {
+        return marked.parseInline(`**${name}**`) === `<strong>${escapeHtml(name)}</strong>` ? name : escapeMarkdown(name);
+      }
+
       function markdownLink(title, url) {
         const target = url.replace(/[<>\s]/g, encodeURIComponent);
         return target ? `[${escapeMarkdown(title)}](<${target}>)` : escapeMarkdown(title);
@@ -4563,9 +4573,9 @@
 
         const bodyParts = [];
         const plainParts = [];
-        const markdownParts = [`**${[badgeLabel, toolName].filter(Boolean).join(': ')}**`];
+        const markdownParts = [`**${asWritten([badgeLabel, toolName].filter(Boolean).join(': '))}**`];
         if (integrationName) {
-          markdownParts.push(`Integration: ${integrationName}`);
+          markdownParts.push(`Integration: ${asWritten(integrationName)}`);
         }
         if (filteredSections.length) {
           bodyParts.push('<div class="tool-block-body">');
@@ -4578,7 +4588,7 @@
             bodyParts.push('</section>');
             if (section.plainText) {
               plainParts.push(section.plainText);
-              markdownParts.push(`${section.heading}:`, section.markdown || section.plainText);
+              markdownParts.push(`${asWritten(section.heading)}:`, section.markdown || section.plainText);
             }
           });
           bodyParts.push('</div>');
