@@ -28,7 +28,7 @@ Unified Chat Search lets you load conversation exports from ChatGPT and Claude, 
 
 - **Multi-Provider Support**: Load conversations from ChatGPT and Claude simultaneously
 - **Search**: Find text in conversation titles and message content with real-time results. Turn off **Exact match** to also get similar words
-- **Rich Message Display**: Render messages with markdown support, code syntax highlighting, and tool/function call blocks
+- **Rich Message Display**: Render messages with markdown support, code blocks, and tool/function call blocks
 - **Flexible Export**: Export selected conversations as single or separate Markdown files
 - **Batch Operations**: Select multiple conversations for bulk export with "Select All" functionality
 
@@ -47,7 +47,7 @@ Unified Chat Search lets you load conversation exports from ChatGPT and Claude, 
 - **Format Detection**: Automatically detects and normalizes different conversation formats
 - **Progress Tracking**: Loading progress indicator for large imports
 - **State Persistence**: Remembers your preferences, search query, and UI state across sessions
-- **Syntax Highlighting**: Code blocks with copy-to-clipboard functionality
+- **Code Blocks**: Shown as written, with copy-to-clipboard functionality
 - **Error Handling**: Graceful handling of malformed data with user-friendly warnings
 
 ## Getting Started
@@ -124,7 +124,7 @@ Supported file types:
 
 - Click any conversation in the sidebar to view full message history
 - Messages display with role indicators (User, Assistant, System, Tool)
-- Code blocks include syntax highlighting and copy buttons
+- Code blocks include copy buttons
 - Tool calls and results are rendered in structured blocks
 - Toggle markdown rendering on/off for raw text view
 
@@ -168,7 +168,7 @@ All dependencies are loaded from CDN—no package manager required:
 
 - **Conversation Normalization**: Detects and normalizes ChatGPT and Claude conversation formats into a unified schema
 - **Search Engine**: Exact search by default, optional fuzzy search using Fuse.js, both with title-only or full-content modes
-- **Markdown Renderer**: Secure HTML sanitization with code block enhancement and syntax highlighting
+- **Markdown Renderer**: Secure HTML sanitization with copy buttons for code blocks
 - **Export Engine**: Generates formatted Markdown files with metadata and proper escaping
 - **State Management**: localStorage-based preference and state persistence
 - **Tool Block Rendering**: Specialized rendering for tool/function calls and results
