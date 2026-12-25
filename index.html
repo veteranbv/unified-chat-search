@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-N80ak9Q+V3NOeGWGHbdXgnReL3scXcVBDp0NaTLFBVA='
+    script-src 'sha256-Jr7PxgZef7M2sk9cW2F7BL9U52EF8V7n6vIjfxnCU0Y='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -4929,8 +4929,7 @@
       function buildMarkdownFile(conversations) {
         const labels = new Map(); // 1 if only one text has the label, else the number for its next new name
         conversations.forEach(({ messages }) => messages.flatMap(messageBlocks).forEach(({ markdown }) => {
-          const found = new Set();
-          replaceLinkLabels(markdown, (label) => { found.add(label); });
+          const found = new Set(Array.from(markdown.matchAll(BRACKETS), ([, label]) => linkLabel(label)));
           found.forEach((label) => labels.set(label, labels.has(label) ? 2 : 1));
         }));
         return conversations.map((conversation) => buildMarkdownForConversation(conversation, labels)).join('\n\n---\n\n');
@@ -4973,39 +4972,18 @@
         return end ? `${markdown}\n${end}` : markdown;
       }
 
-      const LINE_START = '^[ \\t>]*(?:(?:[-*+]|\\d+[.)])[ \\t]+)*';
-      const LABEL = '\\[((?:\\\\.|[^[\\]\\\\])+)\\]';
-      const ADDRESS = '\\((?:<[^>\\n]*>|(?:[^\\s()]|\\([^\\s()]*\\))*)(?:\\s+["\'(][^)]*)?\\s*\\)';
-      const LINK_LABELS = new RegExp([
-        `${LINE_START}(\`{3,}(?!.*\`)|~{3,}).*(?:\\n(?![ \\t>]*\\1).*)*(?:\\n.*)?`, // code block
-        '(`+)(?!`)(?:(?:(?!\\n\\s*\\n)[^])*?[^`]\\2(?!`))?', // code in a line
-        '\\\\.', // escaped sign
-        `(${LINE_START})${LABEL}:`, // [label]: address
-        `\\]${LABEL}`, // [text][label]
-        `${LABEL}(?:\\[\\]|(?!\\[|${ADDRESS}))` // [label] or [label][]
-      ].join('|'), 'gm');
+      const BRACKETS = /\[((?:\\[^]|[^[\]\\]){1,999})\](\[\])?/g;
 
-      /** Calls rename with every link label outside of code. Without a new name the label stays as it is. */
-      function replaceLinkLabels(markdown, rename) {
-        return markdown.replace(LINK_LABELS, (match, fence, ticks, lineStart, defined, used, alone) => {
-          const label = defined || used || alone;
-          const name = label && rename(label.toLowerCase().replace(/\s+/g, ' '));
-          if (!name) {
-            return match;
-          }
-          return defined ? `${lineStart}[${name}]:` : used ? `][${name}]` : `[${alone}][${name}]`;
-        });
+      function linkLabel(text) {
+        return text.toLowerCase().replace(/\s+/g, ' ');
       }
 
       // In a file, all messages share their link definitions and the first [1] wins. So a label that is also
       // in another text gets a name of its own.
       function ownLinks(markdown, labels) {
-        if (!markdown.includes(']:')) {
-          return markdown;
-        }
-        const tokens = marked.lexer(markdown);
         const names = new Map();
-        Object.keys(tokens.links).filter((label) => labels.get(label) > 1).forEach((label) => {
+        const defined = markdown.includes(']:') ? Object.keys(marked.lexer(markdown).links) : [];
+        defined.filter((label) => labels.get(label) > 1).forEach((label) => {
           let number = labels.get(label);
           while (labels.has(`${label}-${number}`)) {
             number += 1;
@@ -5016,15 +4994,38 @@
         if (!names.size) {
           return markdown;
         }
-        const rename = (text) => replaceLinkLabels(text, (label) => names.get(label));
-        let rest = markdown.replace(/\r\n?/g, '\n');
-        let result = '';
-        tokens.filter(({ type }) => type === 'code').forEach(({ raw }) => {
-          const start = rest.indexOf(raw);
-          result += rename(rest.slice(0, start)) + raw;
-          rest = rest.slice(start + raw.length);
+        const replaceLabels = (replace) => {
+          let index = -1;
+          return markdown.replace(BRACKETS, (match, label, empty = '') => {
+            const name = names.get(linkLabel(label));
+            index += 1;
+            return name ? replace(index, name, label, empty) : match;
+          });
+        };
+        // Brackets are also in code, in addresses and in plain text. To let marked tell them apart, each label
+        // gets a number, between two signs that Unicode keeps out of texts, and leads to itself.
+        const targets = {};
+        const numbered = replaceLabels((index, name, label, empty) => {
+          const own = `${label}\uFDD0${index}\uFDD0`;
+          targets[linkLabel(own)] = { href: linkLabel(own) };
+          return `[${own}]${empty}`;
         });
-        return result + rename(rest);
+        const indexOf = (own) => Number(own.split('\uFDD0')[1]);
+        const definitions = new Set(Object.keys(marked.lexer(numbered).links).map(indexOf));
+        const links = new Map();
+        const lexer = new marked.Lexer(); // only now, because marked gives all lexers the same tokenizer
+        Object.assign(lexer.tokens.links, targets);
+        marked.walkTokens(lexer.lex(numbered), ({ href, raw }) => {
+          if (targets[href]) {
+            links.set(indexOf(href), raw);
+          }
+        });
+        return replaceLabels((index, name, label, empty) => {
+          if (definitions.has(index) || links.get(index)?.includes(`][${label}\uFDD0`)) {
+            return `[${name}]${empty}`;
+          }
+          return links.has(index) ? `[${label}][${name}]` : `[${label}]${empty}`;
+        });
       }
 
       function triggerDownload(fileName, content) {
