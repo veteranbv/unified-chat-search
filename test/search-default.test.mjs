@@ -4,11 +4,12 @@ import { claudeChat, loadApp } from './load-app.mjs';
 
 const SCOPES = 'ucs.state.searchScopes';
 
-function appWithChats() {
+// The fuzzy search takes "postures" for "postgres".
+const POSTGRES = [claudeChat('Yoga', 'three postures for the back'), claudeChat('Database', 'Tune Postgres indexes')];
+
+function appWithChats(chats = POSTGRES) {
   const app = loadApp();
   const { UCS } = app.window;
-  // The fuzzy search takes "postures" for "postgres".
-  const chats = [claudeChat('Yoga', 'three postures for the back'), claudeChat('Database', 'Tune Postgres indexes')];
   const { conversations, providerCounts } = UCS.parseFileContent(JSON.stringify(chats), 'export.json');
   UCS.addConversationsToState(conversations, 'file', 'export.json', providerCounts);
   const search = (query) => {
@@ -33,6 +34,22 @@ test('turning Exact match off brings close matches back and is remembered', () =
   UCS.elements.scopeExact.click();
   assert.deepEqual(search('postgres'), ['Database', 'Yoga']);
   assert.equal(JSON.parse(window.localStorage.getItem(SCOPES)).exact, false);
+});
+
+test('the order of the timeline does not change which chats are similar', () => {
+  const chats = ['sourdough starter', 'kubernetes ingress', 'tomato plants'].map((text, index) => (
+    { ...claudeChat(text, text), updated_at: `2026-01-0${index + 1}T00:00:00Z` }
+  ));
+  const { window, search } = appWithChats(chats);
+  const { state, elements } = window.UCS;
+  elements.scopeExact.click();
+  const shown = () => Array.from(elements.conversationList.querySelectorAll('.title'), (title) => title.textContent);
+  for (const order of ['desc', 'asc', 'desc']) {
+    assert.equal(state.order, order);
+    assert.deepEqual(search('sourdogh'), ['sourdough starter'], order);
+    elements.toggleOrder.click();
+    assert.deepEqual(shown(), ['sourdough starter'], `${order}, then reversed`);
+  }
 });
 
 test('a saved choice wins over the default', () => {
