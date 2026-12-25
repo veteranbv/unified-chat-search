@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-iBkpaCohZ6U7jq30MD23u725TK0fTTmQ2bTQdhU7QT8='
+    script-src 'sha256-lmH9IRx6EUxdKE6QMHXzMDHJLUNfQoYRNfry4h5xPck='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -3335,7 +3335,7 @@
 
       let markdownParser = null;
 
-      function renderMarkdown(text, options) {
+      function pageMarkdown() {
         if (!markdownParser) {
           markdownParser = new marked.Marked({
             tokenizer: {
@@ -3344,7 +3344,11 @@
             }
           });
         }
-        return markdownParser.parse(text, options);
+        return markdownParser;
+      }
+
+      function renderMarkdown(text, options) {
+        return pageMarkdown().parse(text, options);
       }
 
       function enhanceCodeBlocks(root) {
@@ -3831,7 +3835,7 @@
       // ChatGPT marks the sources, names and links in an answer with signs that Unicode keeps for private use,
       // such as \uE200cite\uE202turn0search3\uE201. A source has nothing to read, a name and a link have.
       function replaceMarks(text) {
-        return text
+        return withoutOlderMarks(text)
           .replace(/ ?\uE200(?:file)?cite\uE202[^\uE200\uE201]*\uE201|[\uE203\uE204]/g, '')
           .replace(/\uE200url\uE202([^\uE200-\uE202]*)\uE202([^\uE200-\uE202]+)\uE201/g, (mark, title, url) => markdownLink(title || url, url))
           .replace(/\uE200entity\uE202([^\uE200-\uE202]*)\uE201/g, (mark, data) => {
@@ -3842,6 +3846,24 @@
               return mark;
             }
           });
+      }
+
+      // Older answers have 【4†source】 or 【4†L10-L20】 for a source. Code can contain that as an example and stays as it is.
+      function withoutOlderMarks(text) {
+        const marks = / ?【(\d+)(?::\d+)?†(?:source|L\d+(?:-L\d+)?)】/g;
+        let count = 0;
+        const numbered = text.replace(marks, (mark) => mark.replace(/\d+/, count++));
+        if (!count) {
+          return text;
+        }
+        const inCode = new Set();
+        pageMarkdown().walkTokens(pageMarkdown().lexer(numbered), ({ type, raw }) => {
+          if (type === 'code' || type === 'codespan') {
+            Array.from(raw.matchAll(marks), ([, number]) => inCode.add(Number(number)));
+          }
+        });
+        count = 0;
+        return text.replace(marks, (mark) => (inCode.has(count++) ? mark : ''));
       }
 
       // An uploaded document is only listed here. An image is also one of the parts, but without its name.

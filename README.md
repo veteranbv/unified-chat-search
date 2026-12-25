@@ -150,7 +150,7 @@ Supported file types:
 
 ### Structure
 
-- **Single-File Application**: Complete application in one HTML file (~4800 lines)
+- **Single-File Application**: Complete application in one HTML file
 - **No Build Process**: No compilation, bundling, or transpilation required
 - **Zero Server Dependencies**: Runs entirely client-side with no backend
 - **Modern Web Standards**: Built with vanilla JavaScript, CSS3, and HTML5
@@ -275,9 +275,9 @@ The application is intentionally built as a single HTML file for maximum portabi
 
 1. Open `index.html` in your preferred editor
 2. The file contains three main sections:
-   - **Styles** (lines ~15-1500): CSS variables, component styles, animations
-   - **Markup** (lines ~1500-1780): HTML structure and layout
-   - **Scripts** (lines ~1780-4790): Application logic and functionality
+   - **Styles** (`<style>`): CSS variables, component styles, animations
+   - **Markup** (start of `<body>`): HTML structure and layout
+   - **Scripts** (last `<script>`): Application logic and functionality
 3. External dependencies are loaded from CDN—no package manager required
 4. After editing the inline script, run `npm test` and copy the new sha256 it prints into the Content-Security-Policy tag. The browser blocks the script until the hash matches
 5. Test changes by refreshing the page in your browser
