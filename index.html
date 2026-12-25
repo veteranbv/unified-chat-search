@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-vti+ngmrR8I0LDsyDx/EomzhUelE6tU28OmjfYd3cEU='
+    script-src 'sha256-iBkpaCohZ6U7jq30MD23u725TK0fTTmQ2bTQdhU7QT8='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -3786,9 +3786,10 @@
           return flattenChatGptToolContent(message);
         }
         const parts = content.parts;
+        const read = (value) => trimBlankLines(message.author?.role === 'assistant' ? replaceMarks(value) : value);
         parts.forEach((part) => {
           if (typeof part === 'string') {
-            const text = trimBlankLines(part);
+            const text = read(part);
             if (text) {
               segments.push({ text, markdown: text });
             }
@@ -3818,13 +3819,29 @@
             return;
           }
           if (part.text) {
-            const text = trimBlankLines(part.text);
+            const text = read(part.text);
             if (text) {
               segments.push({ text, markdown: text });
             }
           }
         });
         return segments;
+      }
+
+      // ChatGPT marks the sources, names and links in an answer with signs that Unicode keeps for private use,
+      // such as \uE200cite\uE202turn0search3\uE201. A source has nothing to read, a name and a link have.
+      function replaceMarks(text) {
+        return text
+          .replace(/ ?\uE200(?:file)?cite\uE202[^\uE200\uE201]*\uE201|[\uE203\uE204]/g, '')
+          .replace(/\uE200url\uE202([^\uE200-\uE202]*)\uE202([^\uE200-\uE202]+)\uE201/g, (mark, title, url) => markdownLink(title || url, url))
+          .replace(/\uE200entity\uE202([^\uE200-\uE202]*)\uE201/g, (mark, data) => {
+            try {
+              const [, name] = JSON.parse(data);
+              return typeof name === 'string' ? name : mark;
+            } catch (error) {
+              return mark;
+            }
+          });
       }
 
       // An uploaded document is only listed here. An image is also one of the parts, but without its name.
@@ -3836,7 +3853,7 @@
       // Code runs, their results, quoted pages and thinking have their own fields instead of parts.
       function flattenChatGptToolContent({ author, content, recipient }) {
         if (Array.isArray(content.thoughts)) {
-          return thinkingSegments(content.thoughts.map((item) => item?.content || item?.summary || '').join('\n\n'));
+          return thinkingSegments(replaceMarks(content.thoughts.map((item) => item?.content || item?.summary || '').join('\n\n')));
         }
         if (typeof content.text !== 'string' || !content.text.trim()) {
           return [];
@@ -3929,7 +3946,7 @@
           });
         });
 
-        const title = String(conversation.name || 'Untitled Chat');
+        const title = String(conversation.name || startOfQuestion(messages) || 'Untitled Chat');
         const uid = `${PROVIDERS.claude}-${conversation.uuid || generateId('claude')}`;
         const createdAt = conversation.created_at ? coerceTimestamp(conversation.created_at) : null;
         const updatedAt = conversation.updated_at ? coerceTimestamp(conversation.updated_at) : null;
@@ -3951,6 +3968,13 @@
           },
           textForSearch: combinedText
         };
+      }
+
+      // Claude leaves many chats without a name.
+      function startOfQuestion(messages) {
+        const question = messages.find(({ role }) => role === 'user') || messages[0];
+        const letters = Array.from(question?.text.split('\n')[0].trim() || '');
+        return letters.length > 60 ? `${letters.slice(0, 59).join('').trimEnd()}…` : letters.join('');
       }
 
       function mapClaudeRole(sender) {
