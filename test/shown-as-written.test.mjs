@@ -197,6 +197,69 @@ test('a code block that a message leaves open ends with it in an export', async 
   assert.deepEqual(headings, ['First', 'User', 'Assistant', 'Second', 'User']);
 });
 
+test('HTML that a message leaves open ends with it in an export', async () => {
+  const open = [
+    ['<?php\n$name = $_GET["name"];', '?>'],
+    ['Look:\n\n<!-- header\n\nmore', '-->'],
+    ['<script>\nlet a;\n\nlet b;', '</script>'],
+    ['<PRE class="a">\na', '</PRE>'],
+    ['<style>\na {', '</style>'],
+    ['<textarea\nrows="2">', '</textarea>'],
+    ['<![CDATA[\na', ']]>'],
+    ['<!DOCTYPE html', '>']
+  ];
+  for (const [text, end] of open) {
+    assert.equal(await exported({ type: 'text', text }), `${text}\n${end}`);
+    const file = await exportedFile(claudeChat('First', text, 'b'), claudeChat('Second', 'c'));
+    const headings = marked.lexer(file).filter((token) => token.type === 'heading').map((token) => token.text);
+    assert.deepEqual(headings, ['First', 'User', 'Assistant', 'Second', 'User'], text);
+  }
+  for (const text of ['<?php echo 1 ?>', '<!-- a -->\nb', '<script>\na\n</script>', '<div>\na', '<preview>\na', 'a <!-- b', 'List<String>']) {
+    assert.equal(await exported({ type: 'text', text }), text);
+  }
+});
+
+test('a link in an export opens the page that it opens in the chat', async () => {
+  const links = (markdown) => [...new JSDOM(marked.parse(markdown)).window.document.querySelectorAll('a')].map((link) => `${link.textContent} ${link.href}`);
+  const first = 'See [docs][1] and [Notes].\n\n[1]: https://one.example/\n[notes]: https://one.example/notes';
+  const second = [
+    'See [docs][1], [1], [1][], ![][1] and [1][Two  Words][].',
+    '    d[1]\n\nh\n[1]: i',
+    'Not a link: \\[1], `a[1][]`, ``b`[1]``. Its own address: [1](https://two.example/a_(b_(c))), [1](<https://two.example/c d> "e"), [f](https://two.example/[1]).',
+    '- in a list: [1] (page 3), [1](page 4 there)\n\n  ```\n  c[1]\n\n  e[1]\n  ```\n\n      g[1]\n\n  after [1]',
+    '~~~\n[1]: e\n~~~',
+    '> [1]: https://two.example/ "Two"\n\n[two words]: https://two.example/words\n[only]: https://two.example/only'
+  ].join('\n\n');
+  const third = 'Smith [1] and a[1]';
+  const chats = [claudeChat('First', first), claudeChat('Second', second, 'As [two words] say'), claudeChat('Third', third)];
+
+  const file = await exportedFile(...chats);
+  const [one, two, says, three] = file.split(/^### .*\n\n/m).slice(1).map((part) => part.split('\n\n---\n\n')[0].trimEnd());
+  const own = links(second);
+  assert.deepEqual(own.filter((link) => link.endsWith(' https://two.example/')).length, 7);
+  assert.deepEqual(links(file).filter((link) => !link.includes('claude.ai')), [...links(first), ...own]);
+  assert.equal(one, first.replaceAll('[1]', '[1-2]'));
+  assert.equal(two, [
+    'See [docs][1-3], [1][1-3], [1][1-3], ![][1-3] and [1][two words-2][].',
+    '    d[1]\n\nh\n[1][1-3]: i',
+    'Not a link: \\[1], `a[1][]`, ``b`[1]``. Its own address: [1](https://two.example/a_(b_(c))), [1](<https://two.example/c d> "e"), [f](https://two.example/[1]).',
+    '- in a list: [1][1-3] (page 3), [1][1-3](page 4 there)\n\n  ```\n  c[1]\n\n  e[1]\n  ```\n\n      g[1]\n\n  after [1][1-3]',
+    '~~~\n[1]: e\n~~~',
+    '> [1-3]: https://two.example/ "Two"\n\n[two words-2]: https://two.example/words\n[only]: https://two.example/only'
+  ].join('\n\n'));
+  assert.equal(says, 'As [two words] say');
+  assert.equal(three, third);
+  assert.equal(await exported({ type: 'text', text: second }), second, 'the only message with a label keeps it');
+
+  const others = await exportedFile(
+    claudeChat('Taken', first, 'see [1-2] and [1]', 'line\r\n\r\n    a\r\n    b[1]\r\n\r\n[1]\r\n\r\n[1]: https://three.example/'),
+    claudeChat('Bracket', '[a\\]b]\n\n[a\\]b]: https://four.example/', '[a\\]b]\n\n[a\\]b]: https://five.example/')
+  );
+  assert.match(others, /\[docs\]\[1-3\]/, 'a name that is in the file is not used again');
+  assert.match(others, /\r\n {4}b\[1\]\r\n\r\n\[1\]\[1-4\]\r\n\r\n\[1-4\]: https:\/\/three/);
+  assert.deepEqual(links(others).slice(-2), ['a]b https://four.example/', 'a]b https://five.example/']);
+});
+
 test('the title of an exported chat reads as it was written', async () => {
   for (const title of ['When to use <section> in HTML', 'What does __init__ do', 'List<String> & `x` #2', 'Plan 1.5, step (a)']) {
     const [heading] = marked.lexer(await exportedFile(claudeChat(title, 'go')));
