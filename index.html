@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <!-- The sha256 covers the inline script below. npm test prints the new value after an edit. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
-    script-src 'sha256-Jr7PxgZef7M2sk9cW2F7BL9U52EF8V7n6vIjfxnCU0Y='
+    script-src 'sha256-3+gukGRUdW3Rlik9f/w4mKzdLnuJOnAphnTz33N2/7Y='
       https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js
       https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
       https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js;
@@ -3522,39 +3522,44 @@
         return { added: addConversationsToState(conversations, generateId('file'), fileName, providerCounts), loaded: true, warnings };
       }
 
+      async function findConversationFiles(data, warnings, isNested = false) {
+        let zip;
+        try {
+          zip = await JSZip.loadAsync(data);
+        } catch (error) {
+          throw new Error('Unable to read ZIP contents');
+        }
+        const matching = (pattern) => zip.filter((relativePath, entry) => !entry.dir && pattern.test(relativePath.replace(/\\/g, '/')));
+        // Large ChatGPT exports are split into conversations-000.json, conversations-001.json and so on.
+        const entries = matching(/(^|\/)conversations(-\d+)?\.json$/i).map((entry) => ({ relativePath: entry.name, entry }));
+        if (entries.length || isNested) {
+          return entries;
+        }
+        // Some exports have the chats in a second ZIP, such as Conversations__1.zip.
+        const nested = [];
+        for (const entry of matching(/(^|\/)conversations[^/]*\.zip$/i)) {
+          try {
+            nested.push(...await findConversationFiles(await entry.async('arraybuffer'), warnings, true));
+          } catch (error) {
+            warnings.push(`${entry.name}: ${error.message}`);
+          }
+        }
+        return nested;
+      }
+
       async function processZipFile(file) {
         if (typeof JSZip === 'undefined') {
           throw new Error('ZIP support unavailable');
         }
-        const arrayBuffer = await readFileAsArrayBuffer(file);
-        let zip;
-        try {
-          zip = await JSZip.loadAsync(arrayBuffer);
-        } catch (error) {
-          throw new Error('Unable to read ZIP contents');
-        }
-
-        const entries = [];
-        zip.forEach((relativePath, entry) => {
-          if (entry.dir) {
-            return;
-          }
-          const lower = relativePath.toLowerCase();
-          const normalizedPath = lower.replace(/\\/g, '/');
-          // Large ChatGPT exports are split into conversations-000.json, conversations-001.json and so on.
-          const isConversationFile = /(^|\/)conversations(-\d+)?\.json$/.test(normalizedPath);
-          if (isConversationFile) {
-            entries.push({ relativePath, entry });
-          }
-        });
+        const warnings = [];
+        const entries = await findConversationFiles(await readFileAsArrayBuffer(file), warnings);
 
         if (!entries.length) {
-          return { added: 0, loaded: false, warnings: ['No conversations.json found'] };
+          return { added: 0, loaded: false, warnings: warnings.length ? warnings : ['No conversations.json found'] };
         }
 
         const conversations = [];
         const providerCounts = {};
-        const warnings = [];
 
         for (const { relativePath, entry } of entries) {
           try {
@@ -3684,33 +3689,22 @@
 
       function chatGptActivePath(conversation) {
         const mapping = conversation.mapping || {};
-        const seen = new Set();
-        const nodes = [];
-        const walk = (startId, nextId) => {
-          let id = startId;
-          while (id && mapping[id] && !seen.has(id)) {
-            seen.add(id);
-            nodes.push(mapping[id]);
-            id = nextId(mapping[id]);
-          }
-        };
-        if (conversation.current_node && mapping[conversation.current_node]) {
-          walk(conversation.current_node, (node) => node.parent || null);
-          nodes.reverse();
-          return nodes;
+        const path = new Set();
+        let id = mapping[conversation.current_node] ? conversation.current_node : latestLeaf(mapping);
+        while (mapping[id] && !path.has(id)) {
+          path.add(id);
+          id = mapping[id].parent;
         }
-        const rootId = Object.keys(mapping).find((key) => {
-          const node = mapping[key];
-          return node && (node.parent === null || node.parent === undefined);
-        });
-        if (!rootId) {
-          return [];
-        }
-        walk(rootId, (node) => {
-          const children = Array.isArray(node.children) ? node.children : [];
-          return children.length ? children[children.length - 1] : null;
-        });
-        return nodes;
+        return Array.from(path, (key) => mapping[key]).reverse();
+      }
+
+      // The last message of a chat whose current_node is missing. Newer exports name only the parent of a message.
+      function latestLeaf(mapping) {
+        const parents = new Set(Object.values(mapping).map((node) => node?.parent));
+        const time = (id) => coerceTimestamp(mapping[id].message?.create_time) || 0;
+        return Object.keys(mapping)
+          .filter((id) => mapping[id] && !parents.has(id))
+          .reduce((latest, id) => (latest && time(latest) > time(id) ? latest : id), null);
       }
 
       function normalizeChatGptConversation(conversation) {
@@ -3828,11 +3822,22 @@
           toolName: isCall ? (recipient === 'all' ? '' : recipient) : author?.name,
           sections: [
             content.url && createLinkSection(content),
-            createCodeSection(isCall ? 'Code' : 'Output', content.text, isCall ? language : '')
+            ...(isCall ? createCallSections(content.text, language) : [createCodeSection('Output', content.text)])
           ],
           isError: content.content_type === 'system_error'
         });
         return [{ text: plainText, markdown, html }];
+      }
+
+      // A canvas document is a text in JSON, with \n for each line break. It gets a section of its own.
+      function createCallSections(text, language) {
+        let sections = [];
+        try {
+          sections = createJsonSections('Code', JSON.parse(text));
+        } catch (error) {
+          // not JSON
+        }
+        return sections.some(({ heading }) => heading !== 'Code') ? sections : [createCodeSection('Code', text, language)];
       }
 
       function thinkingSegments(value) {
@@ -3943,8 +3948,8 @@
             return;
           }
           const type = part.type;
-          if (type === 'text' && part.text) {
-            const text = trimBlankLines(part.text);
+          if ((type === 'text' || type === 'voice_note') && part.text) {
+            const text = trimBlankLines(part.title ? `${part.title}\n\n${part.text}` : part.text);
             if (text) {
               segments.push({ text, markdown: text });
             }
@@ -4037,8 +4042,12 @@
 
       function extractTextFromClaudeToolResult(part) {
         if (Array.isArray(part.content)) {
+          // A search result has a title and an address, a file made by Claude has a name.
+          const display = JSON.stringify(part.display_content ?? '');
+          const isShown = (value) => display.includes(JSON.stringify(value));
           return part.content
-            .map((item) => item.text)
+            .filter(Boolean)
+            .flatMap(({ title, name, url, text }) => [...[title || name, url].filter((value) => value && !isShown(value)), text])
             .filter(Boolean)
             .join('\n');
         }
